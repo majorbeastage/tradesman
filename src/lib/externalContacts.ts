@@ -119,3 +119,11 @@ export function newExternalContact(displayName: string): ExternalContact {
     displayName: displayName.trim() || "External contact",
   }
 }
+
+export function upsertExternalContact(doc: ExternalContactsDoc, contact: ExternalContact): ExternalContactsDoc {
+  const id = contact.id.trim()
+  const next: ExternalContact = { ...contact, id, displayName: contact.displayName.trim() || "External assignee" }
+  const idx = doc.contacts.findIndex((c) => c.id === id)
+  const contacts = idx >= 0 ? doc.contacts.map((c, i) => (i === idx ? next : c)) : [...doc.contacts, next]
+  return { ...doc, contacts, updated_at: new Date().toISOString() }
+}

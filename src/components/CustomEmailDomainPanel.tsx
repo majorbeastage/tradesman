@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { supabase } from "../lib/supabase"
 import { theme } from "../styles/theme"
 import {
@@ -44,6 +44,8 @@ type DnsPayload = {
   resendError?: string | null
   canManageDns?: boolean
   suggestedLocalPart?: string
+  ownershipVerified?: boolean
+  mailVerified?: boolean
 }
 
 const inputStyle = { ...theme.formInput, width: "100%" }
@@ -60,6 +62,8 @@ export function CustomEmailDomainPanel({ profileUserId }: Props) {
   const [mxPresent, setMxPresent] = useState<boolean | null>(null)
   const [dnsHostLabel, setDnsHostLabel] = useState<string | null>(null)
   const [mailRecordsReady, setMailRecordsReady] = useState(false)
+  const [ownershipVerified, setOwnershipVerified] = useState(false)
+  const [mailVerified, setMailVerified] = useState(false)
   const [canManageDns, setCanManageDns] = useState(true)
   const [resendError, setResendError] = useState("")
   const [registering, setRegistering] = useState(false)
@@ -75,13 +79,25 @@ export function CustomEmailDomainPanel({ profileUserId }: Props) {
   const previewAddress =
     normalizedDomain && normalizedLocal ? customEmailAddress(normalizedLocal, normalizedDomain) : ""
   const isVerified = domainRow?.status === "verified"
+  const setupComplete = isVerified || (ownershipVerified && mailVerified)
   const txtToken = domainRow?.verification_token ?? ""
+  const allRows = useMemo((): DnsRecordRow[] => {
+    if (dnsRecords.length > 0) return dnsRecords
+    if (txtToken) {
+      return [{ purpose: "Prove you own the domain", host: "_tradesman-verify", type: "TXT", value: txtToken }]
+    }
+    return []
+  }, [dnsRecords, txtToken])
+  const ownershipRows = allRows.filter((row) => row.host === "_tradesman-verify")
+  const mailRows = allRows.filter((row) => row.host !== "_tradesman-verify")
 
   const applyDnsPayload = useCallback((json: DnsPayload) => {
     setDnsRecords(Array.isArray(json.dnsRecords) ? json.dnsRecords : [])
     setMxPresent(typeof json.mxPresent === "boolean" ? json.mxPresent : null)
     setDnsHostLabel(typeof json.dnsHostLabel === "string" && json.dnsHostLabel.trim() ? json.dnsHostLabel.trim() : null)
     setMailRecordsReady(json.mailRecordsReady === true)
+    if (typeof json.ownershipVerified === "boolean") setOwnershipVerified(json.ownershipVerified)
+    if (typeof json.mailVerified === "boolean") setMailVerified(json.mailVerified)
     if (typeof json.canManageDns === "boolean") setCanManageDns(json.canManageDns)
     setResendError(typeof json.resendError === "string" && json.resendError.trim() ? json.resendError.trim() : "")
   }, [])
@@ -166,7 +182,7 @@ export function CustomEmailDomainPanel({ profileUserId }: Props) {
     }
   }
 
-  async function handleVerify() {
+  async function handleVerify(step: 1 | 2) {
     setVerifying(true)
     setMessage("")
     setError("")
@@ -175,17 +191,21 @@ export function CustomEmailDomainPanel({ profileUserId }: Props) {
       const res = await fetch("/api/platform-tools?__route=platform-email-domain-verify", {
         method: "POST",
         headers,
-        body: JSON.stringify({ domain: domainRow?.domain || normalizedDomain, accountId: profileUserId }),
+        body: JSON.stringify({ domain: domainRow?.domain || normalizedDomain, accountId: profileUserId, step }),
       })
       const json = (await res.json()) as DnsPayload & {
         error?: string
         hint?: string
         verified?: boolean
       }
-      if (!res.ok) throw new Error(json.hint || json.error || "Verification failed")
-      setDomainRow((prev) => (prev ? { ...prev, status: "verified" } : prev))
       applyDnsPayload(json)
-      setMessage(t("account.tradesmanEmail.custom.verified"))
+      if (!res.ok) throw new Error(json.error || json.hint || "Verification failed")
+      if (json.verified) {
+        setDomainRow((prev) => (prev ? { ...prev, status: "verified" } : prev))
+      }
+      setMessage(
+        step === 1 ? t("account.tradesmanEmail.custom.step1Ok") : t("account.tradesmanEmail.custom.step2Ok"),
+      )
       await loadStatus()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -246,6 +266,8 @@ export function CustomEmailDomainPanel({ profileUserId }: Props) {
       setDnsRecords([])
       setMxPresent(null)
       setMailRecordsReady(false)
+      setOwnershipVerified(false)
+      setMailVerified(false)
       setResendError("")
       setMessage(t("account.tradesmanEmail.custom.removed"))
     } catch (e) {
@@ -269,7 +291,7 @@ export function CustomEmailDomainPanel({ profileUserId }: Props) {
           value={domainInput}
           onChange={(e) => setDomainInput(e.target.value)}
           placeholder="sole.systems"
-          disabled={isVerified}
+          disabled={setupComplete}
           style={inputStyle}
         />
         <span style={{ fontSize: 11, color: "#64748b", lineHeight: 1.45 }}>{t("account.tradesmanEmail.custom.intro")}</span>
@@ -281,13 +303,13 @@ export function CustomEmailDomainPanel({ profileUserId }: Props) {
       </label>
       ) : (
         <p style={{ margin: 0, fontSize: 11, color: "#64748b", lineHeight: 1.45 }}>
-          {isVerified
+          {setupComplete
             ? t("account.tradesmanEmail.custom.memberIntro").replace("{domain}", domainRow?.domain || "")
             : t("account.tradesmanEmail.custom.memberWaiting")}
         </p>
       )}
 
-      {canManageDns && !isVerified ? (
+      {canManageDns && !setupComplete && !domainRow?.domain ? (
         <button
           type="button"
           onClick={() => void handleRegister()}
@@ -309,104 +331,74 @@ export function CustomEmailDomainPanel({ profileUserId }: Props) {
         </button>
       ) : null}
 
-      {canManageDns && (dnsRecords.length > 0 || txtToken) ? (
-        <div style={{ fontSize: 12, color: "#475569", lineHeight: 1.5, padding: 10, background: "#f1f5f9", borderRadius: 8 }}>
-          <div style={{ fontWeight: 700, marginBottom: 6 }}>{t("account.tradesmanEmail.custom.dnsTitle")}</div>
-          <p style={{ margin: "0 0 8px", fontSize: 11, color: "#64748b" }}>
+      {canManageDns && (allRows.length > 0 || txtToken) ? (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ fontSize: 12, color: "#334155", fontWeight: 700 }}>
+            {t("account.tradesmanEmail.custom.dnsStepsTitle")}
+          </div>
+          <p style={{ margin: 0, fontSize: 11, color: "#475569", lineHeight: 1.5 }}>
             {(dnsHostLabel
-              ? t("account.tradesmanEmail.custom.dnsAtHost")
-              : t("account.tradesmanEmail.custom.dnsGoDaddy")
+              ? t("account.tradesmanEmail.custom.dnsStep1At")
+              : t("account.tradesmanEmail.custom.dnsStep1")
             ).replace("{host}", dnsHostLabel || t("account.tradesmanEmail.custom.dnsHostFallback"))}
           </p>
-          <p style={{ margin: "0 0 8px", fontSize: 11, color: "#475569" }}>
-            {t("account.tradesmanEmail.custom.dnsOverwrite")}
-          </p>
-          {!mailRecordsReady && (dnsRecords.length > 0 || txtToken) ? (
-            <p style={{ margin: "0 0 8px", fontSize: 11, color: "#9a3412" }}>
-              {t("account.tradesmanEmail.custom.dnsBuilding")}
-            </p>
-          ) : null}
           {resendError ? (
-            <p style={{ margin: "0 0 8px", fontSize: 11, color: "#b91c1c", lineHeight: 1.45 }}>
+            <p style={{ margin: 0, fontSize: 11, color: "#b91c1c", lineHeight: 1.45 }}>
               {t("account.tradesmanEmail.custom.resendFailed")}: {resendError}
             </p>
           ) : null}
-          {mxPresent === false ? (
-            <p style={{ margin: "0 0 8px", fontSize: 11, color: "#0f766e" }}>{t("account.tradesmanEmail.custom.dnsNoMx")}</p>
-          ) : mxPresent === true ? (
-            <p style={{ margin: "0 0 8px", fontSize: 11, color: "#9a3412" }}>{t("account.tradesmanEmail.custom.dnsHasMx")}</p>
-          ) : null}
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left", padding: "4px 6px", verticalAlign: "top" }}>
-                    {t("account.tradesmanEmail.custom.dnsColPurpose")}
-                  </th>
-                  <th style={{ textAlign: "left", padding: "4px 6px", verticalAlign: "top" }}>
-                    {t("account.tradesmanEmail.custom.dnsColType")}
-                    <span style={thHint}>{t("account.tradesmanEmail.custom.dnsColTypeHint")}</span>
-                  </th>
-                  <th style={{ textAlign: "left", padding: "4px 6px", verticalAlign: "top" }}>
-                    {t("account.tradesmanEmail.custom.dnsColHost")}
-                    <span style={thHint}>{t("account.tradesmanEmail.custom.dnsColHostHint")}</span>
-                  </th>
-                  <th style={{ textAlign: "left", padding: "4px 6px", verticalAlign: "top" }}>
-                    {t("account.tradesmanEmail.custom.dnsColValue")}
-                    <span style={thHint}>{t("account.tradesmanEmail.custom.dnsColValueHint")}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {(dnsRecords.length > 0
-                  ? dnsRecords
-                  : txtToken
-                    ? [{ purpose: "Prove you own the domain", host: "_tradesman-verify", type: "TXT", value: txtToken }]
-                    : []
-                ).map((row, i) => (
-                  <tr key={`${row.type}-${row.host}-${i}`}>
-                    <td style={{ padding: "4px 6px", whiteSpace: "nowrap" }}>{row.purpose}</td>
-                    <td style={{ padding: "4px 6px" }}>
-                      {row.type}
-                      {row.priority != null ? ` (${row.priority})` : ""}
-                    </td>
-                    <td style={{ padding: "4px 6px" }}>
-                      <code>{row.host}</code>
-                    </td>
-                    <td style={{ padding: "4px 6px", wordBreak: "break-all" }}>
-                      <code>{row.value}</code>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!isVerified ? (
-            <button
-              type="button"
-              onClick={() => void handleVerify()}
-              disabled={verifying}
-              style={{
-                marginTop: 10,
-                padding: "8px 14px",
-                borderRadius: 8,
-                border: "none",
-                background: theme.primary,
-                color: "#fff",
-                fontWeight: 700,
-                fontSize: 12,
-                cursor: verifying ? "wait" : "pointer",
-              }}
-            >
-              {verifying ? t("account.tradesmanEmail.custom.verifying") : t("account.tradesmanEmail.custom.verify")}
-            </button>
-          ) : (
-            <div style={{ marginTop: 8, fontSize: 11, color: "#64748b" }}>{t("account.tradesmanEmail.custom.dnsMxHint")}</div>
-          )}
+
+          <DnsStepCard
+            title={t("account.tradesmanEmail.custom.step1Title")}
+            body={t("account.tradesmanEmail.custom.step1Body")}
+            verified={ownershipVerified || isVerified}
+            t={t}
+          >
+            <DnsRecordsTable rows={ownershipRows} t={t} />
+            {!ownershipVerified && !isVerified ? (
+              <CheckStepButton
+                label={t("account.tradesmanEmail.custom.checkStep1")}
+                busy={verifying}
+                busyLabel={t("account.tradesmanEmail.custom.verifying")}
+                onClick={() => void handleVerify(1)}
+              />
+            ) : null}
+          </DnsStepCard>
+
+          <DnsStepCard
+            title={t("account.tradesmanEmail.custom.step2Title")}
+            body={
+              ownershipVerified || isVerified
+                ? t("account.tradesmanEmail.custom.step2Body")
+                : t("account.tradesmanEmail.custom.step2Locked")
+            }
+            verified={mailVerified}
+            t={t}
+          >
+            {!mailRecordsReady ? (
+              <p style={{ margin: "0 0 8px", fontSize: 11, color: "#9a3412" }}>
+                {t("account.tradesmanEmail.custom.dnsBuilding")}
+              </p>
+            ) : null}
+            {mxPresent === false ? (
+              <p style={{ margin: "0 0 8px", fontSize: 11, color: "#0f766e" }}>{t("account.tradesmanEmail.custom.dnsNoMx")}</p>
+            ) : mxPresent === true ? (
+              <p style={{ margin: "0 0 8px", fontSize: 11, color: "#9a3412" }}>{t("account.tradesmanEmail.custom.dnsHasMx")}</p>
+            ) : null}
+            <DnsRecordsTable rows={mailRows} t={t} />
+            {(ownershipVerified || isVerified) && !mailVerified ? (
+              <CheckStepButton
+                label={t("account.tradesmanEmail.custom.checkStep2")}
+                busy={verifying}
+                busyLabel={t("account.tradesmanEmail.custom.verifying")}
+                onClick={() => void handleVerify(2)}
+              />
+            ) : null}
+          </DnsStepCard>
         </div>
       ) : null}
 
-      {isVerified ? (
+      {setupComplete ? (
         <div style={{ display: "grid", gap: 10 }}>
           <span style={{ fontSize: 12, color: "#0f766e", fontWeight: 600 }}>
             {t("account.tradesmanEmail.custom.verifiedBadge")}: {domainRow?.domain}
@@ -484,6 +476,136 @@ export function CustomEmailDomainPanel({ profileUserId }: Props) {
 
       {message ? <p style={{ margin: 0, fontSize: 12, color: "#0f766e", fontWeight: 600 }}>{message}</p> : null}
       {error ? <p style={{ margin: 0, fontSize: 12, color: "#b91c1c" }}>{error}</p> : null}
+    </div>
+  )
+}
+
+function DnsStepCard({
+  title,
+  body,
+  verified,
+  t,
+  children,
+}: {
+  title: string
+  body: string
+  verified: boolean
+  t: (key: string) => string
+  children: ReactNode
+}) {
+  return (
+    <div
+      style={{
+        fontSize: 12,
+        color: "#475569",
+        lineHeight: 1.5,
+        padding: 12,
+        background: "#f8fafc",
+        borderRadius: 8,
+        border: `1px solid ${verified ? "#99f6e4" : "#e2e8f0"}`,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+        <div style={{ fontWeight: 700, color: "#334155" }}>{title}</div>
+        <span
+          style={{
+            flexShrink: 0,
+            fontSize: 11,
+            fontWeight: 800,
+            padding: "3px 8px",
+            borderRadius: 999,
+            background: verified ? "#ccfbf1" : "#fef3c7",
+            color: verified ? "#0f766e" : "#92400e",
+          }}
+        >
+          {verified ? `✓ ${t("account.tradesmanEmail.custom.badgeVerified")}` : t("account.tradesmanEmail.custom.badgeNotVerified")}
+        </span>
+      </div>
+      <p style={{ margin: "0 0 10px", fontSize: 11, color: "#475569", lineHeight: 1.5 }}>{body}</p>
+      {children}
+    </div>
+  )
+}
+
+function CheckStepButton({
+  label,
+  busy,
+  busyLabel,
+  onClick,
+}: {
+  label: string
+  busy: boolean
+  busyLabel: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      style={{
+        marginTop: 10,
+        padding: "8px 14px",
+        borderRadius: 8,
+        border: "none",
+        background: theme.primary,
+        color: "#fff",
+        fontWeight: 700,
+        fontSize: 12,
+        cursor: busy ? "wait" : "pointer",
+      }}
+    >
+      {busy ? busyLabel : label}
+    </button>
+  )
+}
+
+function DnsRecordsTable({ rows, t }: { rows: DnsRecordRow[]; t: (key: string) => string }) {
+  if (rows.length === 0) return null
+  return (
+    <div style={{ overflowX: "auto" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+        <thead>
+          <tr>
+            <th style={{ textAlign: "left", padding: "4px 6px", verticalAlign: "top" }}>
+              {t("account.tradesmanEmail.custom.dnsColPurpose")}
+            </th>
+            <th style={{ textAlign: "left", padding: "4px 6px", verticalAlign: "top" }}>
+              {t("account.tradesmanEmail.custom.dnsColType")}
+              <span style={thHint}>{t("account.tradesmanEmail.custom.dnsColTypeHint")}</span>
+            </th>
+            <th style={{ textAlign: "left", padding: "4px 6px", verticalAlign: "top" }}>
+              {t("account.tradesmanEmail.custom.dnsColHost")}
+              <span style={thHint}>{t("account.tradesmanEmail.custom.dnsColHostHint")}</span>
+            </th>
+            <th style={{ textAlign: "left", padding: "4px 6px", verticalAlign: "top" }}>
+              {t("account.tradesmanEmail.custom.dnsColValue")}
+              <span style={thHint}>{t("account.tradesmanEmail.custom.dnsColValueHint")}</span>
+            </th>
+            <th style={{ textAlign: "left", padding: "4px 6px", verticalAlign: "top" }}>
+              {t("account.tradesmanEmail.custom.dnsColPriority")}
+              <span style={thHint}>{t("account.tradesmanEmail.custom.dnsColPriorityHint")}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={`${row.type}-${row.host}-${i}`}>
+              <td style={{ padding: "4px 6px", whiteSpace: "nowrap" }}>{row.purpose}</td>
+              <td style={{ padding: "4px 6px" }}>{row.type}</td>
+              <td style={{ padding: "4px 6px" }}>
+                <code>{row.host}</code>
+              </td>
+              <td style={{ padding: "4px 6px", wordBreak: "break-all" }}>
+                <code>{row.value}</code>
+              </td>
+              <td style={{ padding: "4px 6px", whiteSpace: "nowrap", fontWeight: row.priority != null ? 700 : 400 }}>
+                {row.priority != null ? row.priority : t("account.tradesmanEmail.custom.dnsPriorityBlank")}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

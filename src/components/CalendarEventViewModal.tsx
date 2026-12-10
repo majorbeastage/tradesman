@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from "react"
+import { useMemo, type CSSProperties, type ReactNode } from "react"
 import { theme } from "../styles/theme"
 import { calendarEventDisplayStatus, type CalendarEventProfileRow } from "../lib/calendarEventProfile"
 import { formatDisplayText } from "../lib/formatDisplayText"
@@ -20,6 +20,7 @@ type Props = {
   onViewPdf?: () => void
   onExportPdf?: () => void
   onShareContact?: () => void
+  extraContactActions?: ReactNode
   pdfBusy?: boolean
   exportBusy?: boolean
 }
@@ -60,6 +61,7 @@ export default function CalendarEventViewModal({
   onViewPdf,
   onExportPdf,
   onShareContact,
+  extraContactActions,
   pdfBusy,
   exportBusy,
 }: Props) {
@@ -205,6 +207,7 @@ export default function CalendarEventViewModal({
               Share contact
             </button>
           ) : null}
+          {extraContactActions}
           {canEdit && onEditInCalendar ? (
             <button type="button" onClick={onEditInCalendar} style={primaryBtn}>
               Edit in Scheduling

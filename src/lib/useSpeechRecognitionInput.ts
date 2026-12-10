@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { ensureMicrophonePermission, humanizeMediaPermissionError } from "./mediaRecorderMime"
 import {
   combineSpeechSessionDisplay,
   createThrottledSpeechDisplay,
@@ -12,7 +13,7 @@ type SpeechRecognitionInstance = {
   interimResults: boolean
   lang: string
   onresult: ((ev: { results: SpeechRecognitionResultList }) => void) | null
-  onerror: ((ev?: Event) => void) | null
+  onerror: ((ev?: Event & { error?: string }) => void) | null
   onend: (() => void) | null
   start: () => void
   stop: () => void
@@ -32,6 +33,8 @@ export type SpeechRecognitionInputOptions = {
   onSessionEnd?: (finalText: string) => void
   /** Show interim words on phones (platform assistant FAB). Default false on mobile. */
   preferLiveTranscript?: boolean
+  /** Never fail silently — iPad review treated a no-op mic tap as a bug. */
+  onError?: (message: string) => void
 }
 
 /** Browser speech-to-text into a string; shared by dashboard assistant and global FAB. */
@@ -48,8 +51,10 @@ export function useSpeechRecognitionInput(
   const lastDisplayRef = useRef("")
   const onDisplayRef = useRef(onDisplay)
   const onSessionEndRef = useRef(options?.onSessionEnd)
+  const onErrorRef = useRef(options?.onError)
   onDisplayRef.current = onDisplay
   onSessionEndRef.current = options?.onSessionEnd
+  onErrorRef.current = options?.onError
 
   const setDisplay = useCallback((text: string) => {
     lastDisplayRef.current = text
@@ -81,9 +86,18 @@ export function useSpeechRecognitionInput(
   }, [endSession])
 
   const startListening = useCallback(
-    (baseText = "") => {
+    async (baseText = "") => {
       const Ctor = speechCtor()
-      if (!Ctor) return false
+      if (!Ctor) {
+        onErrorRef.current?.("Voice dictation is not available on this device. Type your request instead.")
+        return false
+      }
+      try {
+        await ensureMicrophonePermission()
+      } catch (err) {
+        onErrorRef.current?.(humanizeMediaPermissionError(err, "microphone"))
+        return false
+      }
       try {
         endSession(false)
         voiceKeepRef.current = true
@@ -102,7 +116,13 @@ export function useSpeechRecognitionInput(
           const parsed = parseSpeechResultsList(ev.results)
           setDisplay(combineSpeechSessionDisplay(voiceBaseRef.current, parsed))
         }
-        rec.onerror = () => {
+        rec.onerror = (ev) => {
+          const code = ev && "error" in ev ? String(ev.error) : ""
+          if (code === "not-allowed" || code === "service-not-allowed" || code === "audio-capture") {
+            onErrorRef.current?.(
+              "Microphone access was blocked. On iPhone or iPad, open Settings → Tradesman → Microphone, then try again.",
+            )
+          }
           endSession(true)
         }
         rec.onend = () => {
@@ -128,14 +148,15 @@ export function useSpeechRecognitionInput(
         return true
       } catch {
         endSession(false)
+        onErrorRef.current?.("Could not start the microphone. Type your request instead.")
         return false
       }
     },
-    [endSession, setDisplay],
+    [endSession, setDisplay, options?.preferLiveTranscript],
   )
 
   const toggleListening = useCallback(
-    (baseText = "") => {
+    async (baseText = "") => {
       if (listening) {
         stopListening()
         return false

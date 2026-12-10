@@ -6,6 +6,7 @@ import { DEV_USER_ID } from "../core/dev"
 import type { PortalConfig } from "../types/portal-builder"
 import { mergeSandboxPortalConfig } from "../lib/sandboxPortalConfig"
 import { parseSandboxMeta, SANDBOX_META_KEY } from "../lib/sandboxEnvironment"
+import { readCachedAuthProfile, writeCachedAuthProfile, isDataApiOutageMessage } from "../lib/profileSessionCache"
 
 function shouldMergeSandboxPortalConfig(
   meta: Record<string, unknown>,
@@ -90,11 +91,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setUser(nextUser)
       setLoading(false)
-      // Enter portal before profile loads — role defaults to user until light fetch returns.
       if (nextUser?.id) {
-        setRole((prev) => prev ?? "user")
+        const cached = readCachedAuthProfile(nextUser.id)
+        if (cached?.role) {
+          setRole(cached.role)
+          setClientId(cached.clientId)
+          setPortalConfig(cached.portalConfig)
+        }
       }
-      // Crisis mode: do NOT call notify/activate-demo on login — those hit Vercel → Supabase and worsen outages.
     })
     void supabase.auth.getSession().then(({ data: { session: s } }) => {
       setSession(s)
@@ -102,6 +106,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authSessionUserIdRef.current = u?.id ?? null
       setUser(u)
       setLoading(false)
+      if (u?.id) {
+        const cached = readCachedAuthProfile(u.id)
+        if (cached?.role) {
+          setRole(cached.role)
+          setClientId(cached.clientId)
+          setPortalConfig(cached.portalConfig)
+        }
+      }
     })
     return () => subscription.unsubscribe()
   }, [])
@@ -116,9 +128,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const sb = supabase
     let cancelled = false
+    const cached = readCachedAuthProfile(user.id)
+    if (cached?.role) {
+      setRole(cached.role)
+      setClientId(cached.clientId)
+      setPortalConfig(cached.portalConfig)
+    }
     const timeoutId = window.setTimeout(() => {
-      if (!cancelled) setRole((prev) => prev ?? "user")
-    }, 4000)
+      if (!cancelled && cached?.role) {
+        setRole(cached.role)
+      }
+    }, 8000)
 
     // Light query only — never pull full metadata JSONB on every auth (was stalling login).
     void Promise.resolve(
@@ -134,19 +154,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return
         }
         if (!error && data?.role) {
-          setRole(data.role as UserRole)
-        } else {
-          setRole("user")
+          const nextRole = data.role as UserRole
+          setRole(nextRole)
+          const nextClient = (data.client_id as string) || DEFAULT_CLIENT_ID
+          setClientId(nextClient)
+          const nextPortal = (data.portal_config as PortalConfig) ?? null
+          setPortalConfig(nextPortal)
+          writeCachedAuthProfile(user.id, { role: nextRole, clientId: nextClient, portalConfig: nextPortal })
+          return
         }
-        if (data?.client_id) setClientId(data.client_id as string)
-        else setClientId(DEFAULT_CLIENT_ID)
-        setPortalConfig((data?.portal_config as PortalConfig) ?? null)
+        const msg = error?.message ?? ""
+        if (cached?.role && (isDataApiOutageMessage(msg) || !data?.role)) {
+          setRole(cached.role)
+          setClientId(cached.clientId)
+          setPortalConfig(cached.portalConfig)
+          return
+        }
+        if (data?.role) setRole(data.role as UserRole)
       },
-      () => {
-        if (!cancelled) {
-          clearTimeout(timeoutId)
-          setRole((prev) => prev ?? "user")
+      (err: unknown) => {
+        if (cancelled) return
+        clearTimeout(timeoutId)
+        if (cached?.role) {
+          setRole(cached.role)
+          setClientId(cached.clientId)
+          setPortalConfig(cached.portalConfig)
+          return
         }
+        const msg = err instanceof Error ? err.message : String(err)
+        if (!isDataApiOutageMessage(msg)) setRole((prev) => prev ?? "user")
       },
     )
 
@@ -202,9 +238,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { role: null, error: demoBlock }
       }
       if (error) {
-        const fallback: UserRole = "user"
-        setRole(fallback)
-        return { role: fallback, error: error.message }
+        const cached = readCachedAuthProfile(user.id)
+        if (cached?.role) {
+          setRole(cached.role)
+          setClientId(cached.clientId)
+          setPortalConfig(cached.portalConfig)
+          return { role: cached.role, error: error.message }
+        }
+        return { role, error: error.message }
       }
       const roleRaw = (data?.role as UserRole) ?? "user"
       const roleFromDb =
@@ -215,13 +256,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (data?.client_id) setClientId(data.client_id as string)
       else setClientId(DEFAULT_CLIENT_ID)
       setPortalConfig(portalCfg)
+      writeCachedAuthProfile(user.id, {
+        role: roleFromDb,
+        clientId: (data?.client_id as string) || DEFAULT_CLIENT_ID,
+        portalConfig: portalCfg,
+      })
       const url = meta.profile_photo_url
       setProfilePhotoUrl(typeof url === "string" && url.trim().startsWith("http") ? url.trim() : null)
       return { role: roleFromDb }
     } catch (e) {
-      const fallback: UserRole = "user"
-      setRole(fallback)
-      return { role: fallback, error: e instanceof Error ? e.message : String(e) }
+      const cached = user?.id ? readCachedAuthProfile(user.id) : null
+      if (cached?.role) {
+        setRole(cached.role)
+        setClientId(cached.clientId)
+        setPortalConfig(cached.portalConfig)
+        return { role: cached.role, error: e instanceof Error ? e.message : String(e) }
+      }
+      return { role, error: e instanceof Error ? e.message : String(e) }
     }
   }, [user?.id])
 

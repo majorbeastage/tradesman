@@ -15,6 +15,7 @@ import { isOfficeManagerLikeRole } from "../../lib/profileRoles"
 import { useOfficeManagerScopeOptional } from "../../contexts/OfficeManagerScopeContext"
 import { operationsSubModuleEnabled, type OperationsSubModuleId } from "../../types/portal-builder"
 import OperationsDocumentSearchPanel from "../../components/OperationsDocumentSearchPanel"
+import FieldOpsPanel from "../../components/FieldOpsPanel"
 import CustomReceiptModal from "../../components/CustomReceiptModal"
 import InvoicesWorkspace from "../invoices/InvoicesWorkspace"
 import { supabase } from "../../lib/supabase"
@@ -69,6 +70,7 @@ export default function OperationsPage({ setPage, initialTab = "work_orders" }: 
     enabledTabs.includes(initialTab) ? initialTab : enabledTabs[0] ?? "work_orders",
   )
   const [showDocumentSearch, setShowDocumentSearch] = useState(false)
+  const [showFieldOps, setShowFieldOps] = useState(false)
   const [showCustomReceipt, setShowCustomReceipt] = useState(false)
   const [customReceiptPrefillCustomerId, setCustomReceiptPrefillCustomerId] = useState<string | null>(null)
 
@@ -78,12 +80,14 @@ export default function OperationsPage({ setPage, initialTab = "work_orders" }: 
       setCustomReceiptPrefillCustomerId(cid)
       setShowDocumentSearch(false)
       setShowCustomReceipt(true)
+      setShowFieldOps(false)
       return
     }
     if (consumeOpenCustomReceiptModal()) {
       setCustomReceiptPrefillCustomerId(null)
       setShowDocumentSearch(false)
       setShowCustomReceipt(true)
+      setShowFieldOps(false)
     }
   }, [])
 
@@ -127,11 +131,12 @@ export default function OperationsPage({ setPage, initialTab = "work_orders" }: 
           <button
             key={id}
             type="button"
-            style={subNavBtn(!showDocumentSearch && !showCustomReceipt && activeTab === id)}
+            style={subNavBtn(!showDocumentSearch && !showCustomReceipt && !showFieldOps && activeTab === id)}
             onClick={() => {
               setTab(id)
               setShowDocumentSearch(false)
               setShowCustomReceipt(false)
+              setShowFieldOps(false)
             }}
           >
             {labels[id]}
@@ -143,6 +148,7 @@ export default function OperationsPage({ setPage, initialTab = "work_orders" }: 
           onClick={() => {
             setShowDocumentSearch(true)
             setShowCustomReceipt(false)
+            setShowFieldOps(false)
           }}
         >
           Document search
@@ -154,14 +160,33 @@ export default function OperationsPage({ setPage, initialTab = "work_orders" }: 
             setCustomReceiptPrefillCustomerId(null)
             setShowDocumentSearch(false)
             setShowCustomReceipt(true)
+            setShowFieldOps(false)
           }}
         >
           Custom receipt
         </button>
+        <button
+          type="button"
+          style={subNavBtn(showFieldOps)}
+          onClick={() => {
+            setShowFieldOps(true)
+            setShowDocumentSearch(false)
+            setShowCustomReceipt(false)
+          }}
+        >
+          Maintenance & expenses
+        </button>
+        {setPage ? (
+          <button type="button" style={subNavBtn(false)} onClick={() => setPage("reporting")}>
+            Reports
+          </button>
+        ) : null}
       </div>
 
       <div style={{ borderTop: `1px solid ${theme.border}`, paddingTop: 8 }}>
-        {showDocumentSearch ? (
+        {showFieldOps ? (
+          <FieldOpsPanel supabase={supabase} userId={effectiveUserId} />
+        ) : showDocumentSearch ? (
           <OperationsDocumentSearchPanel userId={effectiveUserId} setPage={setPage} />
         ) : showCustomReceipt ? (
           <CustomReceiptModal

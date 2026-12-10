@@ -23,6 +23,7 @@ import {
   type PaymentSentVia,
 } from "../../lib/paymentRequests"
 import { consumePaymentsCollectPrefill, openInvoicesWorkspace } from "../../lib/workflowNavigation"
+import TapToPayProcessorGuide from "../../components/TapToPayProcessorGuide"
 import { PaymentRequestEditorModal } from "../../components/document-editors/PaymentRequestEditorModal"
 import TapToPayPanel from "../../components/TapToPayPanel"
 import { isIosNativeApp } from "../../lib/publicSite"
@@ -327,6 +328,7 @@ export default function PaymentRequestsWorkspace({ onOpenProviderSettings }: Pro
 
   return (
     <div id="payment-requests-workspace" style={{ display: "grid", gap: 20 }}>
+      <TapToPayProcessorGuide />
       {isIosNativeApp() ? (
         <TapToPayPanel
           userId={userId}

@@ -1,0 +1,17 @@
+---
+description: SOLE operating map — use only when the task is SOLE / sole.systems
+alwaysApply: true
+---
+
+# SOLE — operate from the maps
+
+Ignore this rule unless the task is **SOLE** (Shop-Owned Lead Engine, sole.systems). Tradesman Apple, billing, and app work stay in `C:\Users\snyde\tradesman`.
+
+- **Code root:** `C:\Users\snyde\sole` (own git). Do not put SOLE tables in the Tradesman production database.
+- **Default boards:** [SOLE work map](C:\Users\snyde\.cursor\projects\c-Users-snyde-tradesman\canvases\sole-phase-work-map.canvas.tsx) and [SOLE database fields](C:\Users\snyde\.cursor\projects\c-Users-snyde-tradesman\canvases\sole-database-fields.canvas.tsx).
+- **Job:** Connect a Client’s marketing effort and budget into **their** profiles (social, Google, Yelp, listings). Inbound stays on the Client’s accounts. Users (developers) are the customer. Tradesman-US.com is User zero.
+- **Words:** User / Client / Client Applet. Never call a developer a Client.
+- **First robot:** `connect_face` — lowest-pain connect of third-party profiles into the applet and the User’s SOLE profile. `systems_back` syncs APIs and writes the event spine later.
+- **Bots:** LMO + context stuffing from `context_packs`. Do not invent a third tenancy word.
+- **Database:** Prefix by plane (`admin_`, `user_`, `client_`, `network_`, `event_`, `robot_`, `vault_`). `event_log` is the reporting spine. Name fields so Joe can find them in a SQL client.
+- Do not push Tradesman or SOLE unless the user asks.

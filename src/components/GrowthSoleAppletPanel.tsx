@@ -15,10 +15,11 @@ type Payload = {
     status: string
     connections: Connection[]
   }
+  sharedOrganization?: boolean
   error?: string
 }
 
-async function loadApplet(): Promise<Payload> {
+async function loadApplet(profileId: string | null): Promise<Payload> {
   if (!supabase) throw new Error("Supabase is not configured.")
   const token = (await supabase.auth.getSession()).data.session?.access_token
   if (!token) throw new Error("Sign in again.")
@@ -27,7 +28,7 @@ async function loadApplet(): Promise<Payload> {
     const res = await fetch(`${origin}/api/platform-tools?__route=growth-sole-applet`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: platformToolsJsonBody({}),
+      body: platformToolsJsonBody(profileId ? { profileId } : {}),
     })
     const parsed = await readPlatformToolsJsonBody<Payload>(res)
     if (!res.ok) {
@@ -44,7 +45,7 @@ async function loadApplet(): Promise<Payload> {
   throw new Error(last)
 }
 
-export default function GrowthSoleAppletPanel() {
+export default function GrowthSoleAppletPanel({ profileId = null }: { profileId?: string | null }) {
   const portalTheme = usePortalTheme()
   const [data, setData] = useState<Payload | null>(null)
   const [err, setErr] = useState("")
@@ -54,17 +55,18 @@ export default function GrowthSoleAppletPanel() {
     setErr("")
     setLoading(true)
     try {
-      setData(await loadApplet())
+      setData(await loadApplet(profileId))
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not open the SOLE applet.")
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [profileId])
 
   useEffect(() => {
+    if (!profileId) return
     void refresh()
-  }, [refresh])
+  }, [refresh, profileId])
 
   return (
     <div>
@@ -79,8 +81,10 @@ export default function GrowthSoleAppletPanel() {
       >
         <h2 style={{ margin: "0 0 8px", fontSize: 18, color: portalTheme.text }}>SOLE applet</h2>
         <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: portalTheme.text, opacity: 0.85 }}>
-          This Growth tab is the Client applet for this shop. Grant SOLE management of your profiles here — official
-          screens only. SOLE’s own logins to those websites live in SOLE Admin, not in Tradesman.
+          This is the shop walkthrough — not the SOLE website. Walk each profile with the Client. Skip any site they
+          do not use. Official grant screens only. SOLE’s own network logins live in SOLE ops, not here. SOLE
+          (Shop-Owned Lead Engine) is a software platform owned and operated by Tradesman Systems LLC. Prior Tradesman
+          terms do not activate SOLE. Acceptance is recorded on sole.systems before an account can be connected.
         </p>
         {data?.client ? (
           <p style={{ margin: "10px 0 0", fontSize: 13, color: portalTheme.text, opacity: 0.75 }}>
@@ -88,6 +92,7 @@ export default function GrowthSoleAppletPanel() {
             {data.client.connections.length
               ? ` · ${data.client.connections.map((c) => `${c.networkSlug}: ${c.status}`).join(" · ")}`
               : " · not connected yet"}
+            {data.sharedOrganization ? " · shared Tradesman organization shop" : ""}
           </p>
         ) : null}
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
@@ -131,7 +136,7 @@ export default function GrowthSoleAppletPanel() {
       {data?.appletUrl ? (
         <iframe
           title="SOLE Client applet"
-          src={data.appletUrl}
+          src={`${data.appletUrl}${data.appletUrl.includes("?") ? "&" : "?"}embed=1`}
           style={{
             width: "100%",
             minHeight: 760,

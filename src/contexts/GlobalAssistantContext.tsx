@@ -65,7 +65,7 @@ type GlobalAssistantContextValue = {
   voiceListening: boolean
   speechSupported: boolean
   /** Pass `seedText` to continue dictation (e.g. variance report); omit for a fresh platform command. */
-  toggleVoiceListening: (seedText?: string) => boolean
+  toggleVoiceListening: (seedText?: string) => boolean | Promise<boolean>
   submitVoiceAssistant: () => void
   stopVoiceListening: () => void
   reportModalOpen: boolean
@@ -611,6 +611,7 @@ export function GlobalAssistantProvider({
   } = useSpeechRecognitionInput(setAssistantText, {
     onSessionEnd: onVoiceSessionEnd,
     preferLiveTranscript: true,
+    onError: (message) => setNote(message),
   })
 
   const persistMicPref = useCallback(
@@ -635,7 +636,7 @@ export function GlobalAssistantProvider({
   }, [assistantText, runAssistantCommand, stopListening, setNote])
 
   const toggleVoiceListening = useCallback(
-    (seedText?: string) => {
+    async (seedText?: string) => {
       if (voiceListening) {
         stopListening()
         return false
@@ -648,7 +649,7 @@ export function GlobalAssistantProvider({
       } else if (base.trim()) {
         setAssistantText(base)
       }
-      const started = startListening(base.trim() ? base : "")
+      const started = await startListening(base.trim() ? base : "")
       if (started) {
         setNote(
           fresh

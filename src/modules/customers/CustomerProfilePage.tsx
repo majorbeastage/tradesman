@@ -58,6 +58,8 @@ import CustomerWorkflowProgressViewer from "../../components/CustomerWorkflowPro
 import { loadLinkableOrgUsers } from "../../lib/orgChartMembers"
 import { loadOrganizationPeers, type OrganizationPeer } from "../../lib/organizationPeers"
 import ShareContactModal from "../../components/ShareContactModal"
+import CustomerProjectActionButtons from "../../components/CustomerProjectActionButtons"
+import AddCorrespondenceToProjectControl from "../../components/AddCorrespondenceToProjectControl"
 import CustomerWorkflowRollbackModal, { type CustomerWorkflowRollbackSubmit } from "../../components/CustomerWorkflowRollbackModal"
 import {
   applyWorkflowRollback,
@@ -115,12 +117,14 @@ function ActivityHistoryTabs({
   events,
   userId,
   customerId,
+  customerName,
   onSaved,
   workflowHistory,
 }: {
   events: CustomerProfileBundle["commEvents"]
   userId: string | null
   customerId: string | null
+  customerName?: string
   onSaved?: () => void
   workflowHistory?: { at: string; nodeLabel: string; action: string; note?: string }[]
 }) {
@@ -242,6 +246,16 @@ function ActivityHistoryTabs({
               title: formatDisplayText(ev.subject, "") || formatDisplayText(ev.event_type, "Event"),
               meta: metaParts.join(" · "),
               body: formatDisplayText(ev.body, ""),
+              actions:
+                tab === "email" || tab === "sms" ? (
+                  <AddCorrespondenceToProjectControl
+                    userId={userId}
+                    customerId={customerId}
+                    customerName={customerName?.trim() || "Customer"}
+                    communicationEventId={ev.id}
+                    subjectHint={String(ev.subject ?? ev.body ?? "").slice(0, 80)}
+                  />
+                ) : undefined,
             }
           })}
         />
@@ -1201,6 +1215,15 @@ export default function CustomerProfilePage({ setPage }: Props) {
             Share contact
           </button>
         ) : null}
+        {c?.id ? (
+          <CustomerProjectActionButtons
+            userId={userId}
+            customerId={c.id}
+            customerName={formatDisplayText(c.display_name, "Customer")}
+            setPage={setPage}
+            buttonStyle={backBtnStyle}
+          />
+        ) : null}
         {customerArchived && c?.id ? (
           <button type="button" onClick={() => setRemoveFileModalOpen(true)} style={dangerOutlineBtnStyle}>
             Remove customer file
@@ -1649,6 +1672,7 @@ export default function CustomerProfilePage({ setPage }: Props) {
               events={bundle.commEvents}
               userId={userId}
               customerId={c?.id ?? null}
+              customerName={c?.display_name ?? ""}
               onSaved={() => void reload()}
               workflowHistory={workflowEventLog}
             />
@@ -1728,6 +1752,14 @@ export default function CustomerProfilePage({ setPage }: Props) {
                               eventTitle: formatDisplayText(ev.title, "Scheduled job"),
                             })
                           }
+                        />
+                        <CustomerProjectActionButtons
+                          userId={userId}
+                          customerId={c.id}
+                          customerName={formatDisplayText(c.display_name, "Customer")}
+                          eventId={ev.id}
+                          setPage={setPage}
+                          buttonStyle={miniBtnStyle}
                         />
                       </div>
                     ),
@@ -2003,6 +2035,17 @@ export default function CustomerProfilePage({ setPage }: Props) {
                   setEventView(null)
                 }
               : undefined
+          }
+          extraContactActions={
+            c?.id ? (
+              <CustomerProjectActionButtons
+                userId={userId}
+                customerId={c.id}
+                customerName={formatDisplayText(c.display_name, "Customer")}
+                eventId={eventView.id}
+                setPage={setPage}
+              />
+            ) : null
           }
         />
       ) : null}

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, type MutableRefObjec
 import { ViewProvider } from "./contexts/ViewContext"
 import AppLayout from "./layout/AppLayout"
 import CustomersPage from "./modules/customers/CustomersPage"
+import CustomersProjectsPage from "./modules/customers/CustomersProjectsPage"
 import LeadsPage from "./modules/leads/LeadsPage"
 import ConversationsPage from "./modules/conversations/ConversationsPage"
 import QuotesPage from "./modules/quotes/QuotesPage"
@@ -118,6 +119,7 @@ function isBuiltinAppPage(page: string): boolean {
     "calendar",
     "customers",
     "customers-email",
+    "customers-projects",
     "customer-profile",
     "payments",
     "account",
@@ -405,7 +407,7 @@ function MainAppInner() {
 
   useEffect(() => {
     if (!estimateToolsOnlyPackage) return
-    if (page === "customers" || page === "calendar" || page === "customers-email") setPage("dashboard")
+    if (page === "customers" || page === "calendar" || page === "customers-email" || page === "customers-projects") setPage("dashboard")
   }, [page, estimateToolsOnlyPackage, setPage])
 
   useEffect(() => {
@@ -493,7 +495,11 @@ function MainAppInner() {
 
   const currentTabMeta = portalTabs?.find((x) => x.tab_id === page)
   const currentPageTitle =
-    page === "customers-email" ? t("nav.emailClient") : formatPortalTabLabel(page, currentTabMeta?.label ?? null, t)
+    page === "customers-email"
+      ? t("nav.emailClient")
+      : page === "customers-projects"
+        ? t("nav.projectView")
+        : formatPortalTabLabel(page, currentTabMeta?.label ?? null, t)
   const customersTabAvailable = portalTabs.some((t) => t.tab_id === "customers")
   const showEmailClientShortcut = customersTabAvailable && !estimateToolsOnlyPackage
   const emailLayout = useEmailClientLayoutFlags(page)
@@ -736,6 +742,7 @@ function MainAppInner() {
 
       {page === "customers" && <CustomersPage setPage={setPage} />}
       {page === "customers-email" && <CustomersEmailInboxPage setPage={setPage} />}
+      {page === "customers-projects" && <CustomersProjectsPage setPage={setPage} />}
       {page === "customer-profile" && <CustomerProfilePage setPage={setPage} />}
       {page === "leads" && <LeadsPage setPage={setPage} />}
       {page === "conversations" && <ConversationsPage />}

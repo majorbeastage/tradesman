@@ -47,6 +47,7 @@ import DashboardTodayWorkPreview from "../../components/DashboardTodayWorkPrevie
 import DashboardReportsPreview from "../../components/DashboardReportsPreview"
 import CustomerProfilePage from "../customers/CustomerProfilePage"
 import CustomersEmailInboxPage from "../customers/CustomersEmailInboxPage"
+import CustomersProjectsPage from "../customers/CustomersProjectsPage"
 import SetupGuideModal from "../../components/SetupGuideModal"
 import GlobalAssistantFab from "../../components/GlobalAssistantFab"
 import CustomerProfileReturnBar from "../../components/CustomerProfileReturnBar"
@@ -427,7 +428,11 @@ function OfficeManagerAppContent() {
   const customReceiptQuickLabel = scopedPortalCfg?.controlLabels?.custom_receipt?.trim() || null
   const currentTabMeta = resolvedPortalTabs.find((x) => x.tab_id === page)
   const currentPageTitle =
-    page === "customers-email" ? t("nav.emailClient") : formatPortalTabLabel(page, currentTabMeta?.label ?? null, t)
+    page === "customers-email"
+      ? t("nav.emailClient")
+      : page === "customers-projects"
+        ? t("nav.projectView")
+        : formatPortalTabLabel(page, currentTabMeta?.label ?? null, t)
   const showEmailClientShortcut = hasClients && resolvedPortalTabs.some((tab) => tab.tab_id === "customers")
   const emailLayout = useEmailClientLayoutFlags(page)
 
@@ -675,6 +680,7 @@ function OfficeManagerAppContent() {
       )}
       {hasClients && page === "customers" && <CustomersPage setPage={setPage} />}
       {hasClients && page === "customers-email" && <CustomersEmailInboxPage setPage={setPage} />}
+      {hasClients && page === "customers-projects" && <CustomersProjectsPage setPage={setPage} />}
       {hasClients && page === "customer-profile" && <CustomerProfilePage setPage={setPage} />}
       {hasClients && page === "leads" && <LeadsPage setPage={setPage} />}
       {hasClients && page === "conversations" && <ConversationsPage setPage={setPage} />}

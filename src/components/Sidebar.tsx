@@ -8,6 +8,8 @@ import { useLocale } from "../i18n/LocaleContext"
 import { formatPortalTabLabel } from "../i18n/navLabel"
 import { useAuth } from "../contexts/AuthContext"
 import { CUSTOMERS_EMAIL_PAGE } from "../lib/customersEmailClientNav"
+import { CUSTOMERS_PROJECTS_PAGE } from "../lib/projectNavigation"
+import { useProjectHubAccess } from "../hooks/useProjectHubAccess"
 import { SIDEBAR_WIDTH_COLLAPSED, SIDEBAR_WIDTH_EXPANDED } from "../lib/sidebarLayoutPrefs"
 import SchemeSidebarDecorations from "./SchemeSidebarDecorations"
 import { hasSchemeThemeAssets } from "../lib/themeSchemeAssets"
@@ -51,6 +53,7 @@ export default function Sidebar({
   onToggleCollapsed,
 }: SidebarProps) {
   const { t } = useLocale()
+  const projectHub = useProjectHubAccess()
   const { profilePhotoUrl } = useAuth()
   const { logoUrl, schemeId } = useAppScheme()
   const sidebarLogo = logoUrl || logo
@@ -124,7 +127,8 @@ export default function Sidebar({
     if (tab.tab_id === "customers") {
       const customersActive = activePage === "customers"
       const emailActive = activePage === CUSTOMERS_EMAIL_PAGE
-      const showEmailSubmenu = customersActive || emailActive
+      const projectsActive = activePage === CUSTOMERS_PROJECTS_PAGE
+      const showEmailSubmenu = customersActive || emailActive || projectsActive
 
       if (!showEmailSubmenu) {
         if (isMobile) {
@@ -183,6 +187,23 @@ export default function Sidebar({
             >
               {t("nav.emailClient")}
             </button>
+            {projectHub.includeProjectWorkflows ? (
+              <button
+                type="button"
+                onClick={() => navigate(CUSTOMERS_PROJECTS_PAGE)}
+                style={{
+                  ...mobileTabButtonStyle,
+                  marginLeft: 12,
+                  minHeight: 38,
+                  fontSize: 13,
+                  fontWeight: projectsActive ? 800 : 600,
+                  borderColor: projectsActive ? "var(--scheme-primary, #F97316)" : "var(--scheme-primary-border, rgba(249,115,22,0.28))",
+                  background: projectsActive ? "var(--scheme-nav-active-bg, rgba(249,115,22,0.14))" : "rgba(255,255,255,0.02)",
+                }}
+              >
+                {t("nav.projectView")}
+              </button>
+            ) : null}
           </Fragment>
         )
       }
@@ -200,6 +221,14 @@ export default function Sidebar({
           >
             {t("nav.emailClient")}
           </p>
+          {projectHub.includeProjectWorkflows ? (
+            <p
+              onClick={() => navigate(CUSTOMERS_PROJECTS_PAGE)}
+              style={{ ...subItemStyle, fontWeight: projectsActive ? 800 : 600, opacity: projectsActive ? 1 : 0.88 }}
+            >
+              {t("nav.projectView")}
+            </p>
+          ) : null}
         </Fragment>
       )
     }

@@ -35,6 +35,10 @@ export type OmCalendarPolicyV1 = {
   allow_edit_organization_chart?: boolean
   /** When true, user may edit the account Business Workflow (shared owner document). */
   allow_edit_business_workflow?: boolean
+  /** Team share of Project Workflows + Project View. */
+  allow_project_workflows?: boolean
+  /** Team share of Department & customer (subsidiary) workflows. Default true so existing members keep the current button. */
+  allow_department_sub_workflows?: boolean
   backup_user_id?: string | null
   teammate_user_id?: string | null
   /**
@@ -74,6 +78,8 @@ const DEFAULT_POLICY: OmCalendarPolicyV1 = {
   allow_bypass_workflow_approval: false,
   allow_edit_organization_chart: false,
   allow_edit_business_workflow: false,
+  allow_project_workflows: false,
+  allow_department_sub_workflows: true,
   backup_user_id: null,
   teammate_user_id: null,
   job_qualifications: {},
@@ -123,6 +129,8 @@ export function parseOmCalendarPolicy(metadata: unknown): OmCalendarPolicyV1 {
     allow_bypass_workflow_approval: o.allow_bypass_workflow_approval === true,
     allow_edit_organization_chart: o.allow_edit_organization_chart === true,
     allow_edit_business_workflow: o.allow_edit_business_workflow === true,
+    allow_project_workflows: o.allow_project_workflows === true,
+    allow_department_sub_workflows: o.allow_department_sub_workflows !== false,
     backup_user_id: backupUserId,
     teammate_user_id: teammateUserId,
     job_qualifications: quals,

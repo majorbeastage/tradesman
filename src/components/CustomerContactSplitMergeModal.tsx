@@ -7,6 +7,7 @@ import {
   separateCustomerContacts,
   type CustomerMergeCandidate,
 } from "../lib/customerContactOperations"
+import CustomerSearchPicker from "./CustomerSearchPicker"
 
 type Mode = "separate" | "merge"
 
@@ -78,7 +79,7 @@ export default function CustomerContactSplitMergeModal({
     void loadCustomerMergeCandidates(supabase, userId, customerId)
       .then((rows) => {
         setMergeCandidates(rows)
-        setMergeTargetId(rows[0]?.id ?? "")
+        setMergeTargetId("")
       })
       .catch(() => setMergeCandidates([]))
       .finally(() => setLoadingCandidates(false))
@@ -219,18 +220,23 @@ export default function CustomerContactSplitMergeModal({
             ) : null}
           </div>
         ) : (
-          <label style={{ display: "grid", gap: 6, fontSize: 13, fontWeight: 600 }}>
-            Customer to merge into {customerName?.trim() || "this profile"}
-            <select value={mergeTargetId} onChange={(e) => setMergeTargetId(e.target.value)} style={inputStyle} disabled={loadingCandidates}>
-              <option value="">{loadingCandidates ? "Loading customers…" : mergeCandidates.length ? "Select customer" : "No other customers"}</option>
-              {mergeCandidates.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.display_name}
-                  {c.contactLine && c.contactLine !== "—" ? ` · ${c.contactLine}` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div style={{ display: "grid", gap: 6 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>
+              Customer to merge into {customerName?.trim() || "this profile"}
+            </div>
+            <CustomerSearchPicker
+              label=""
+              customers={mergeCandidates.map((c: CustomerMergeCandidate) => ({
+                id: c.id,
+                display_name: c.display_name,
+                phone: c.contactLine && c.contactLine !== "—" ? c.contactLine : undefined,
+              }))}
+              value={mergeTargetId}
+              onChange={(id) => setMergeTargetId(id)}
+              loading={loadingCandidates}
+              disabled={loadingCandidates || busy}
+            />
+          </div>
         )}
 
         {err ? <p style={{ color: "#b91c1c", fontSize: 13, margin: "12px 0 0" }}>{err}</p> : null}

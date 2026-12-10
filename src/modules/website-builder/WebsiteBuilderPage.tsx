@@ -119,6 +119,29 @@ const sectionCard: CSSProperties = {
   display: "grid",
   gap: 10,
   color: EDITOR_INK,
+  minWidth: 0,
+  maxWidth: "100%",
+}
+
+/** Built-in targets that actually render on this page. Canvas items are filtered separately. */
+function builtInLayerOnPage(id: string, page: WebsitePublicPageId): boolean {
+  if (id === "slot.background" || id === "footer.copyright") return true
+  if (page === "about") return id === "about_page.title" || id === "about_page.body"
+  if (page === "contact") return id === "contact_page.title"
+  if (page.startsWith("custom:")) return false
+  if (id.startsWith("about_page.") || id.startsWith("contact_page.")) return false
+  return true
+}
+
+function mergeVisibleLayerOrder(full: string[], visible: string[], reorderedVisible: string[]): string[] {
+  const visibleSet = new Set(visible)
+  let i = 0
+  return full.map((id) => {
+    if (!visibleSet.has(id)) return id
+    const next = reorderedVisible[i]
+    i += 1
+    return next ?? id
+  })
 }
 
 type ContactSnapshot = {
@@ -178,6 +201,8 @@ export default function WebsiteBuilderPage() {
   const [previewPage, setPreviewPage] = useState<WebsitePublicPageId>("home")
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
+  const [pageMenu, setPageMenu] = useState<{ x: number; y: number; pageId: WebsitePublicPageId } | null>(null)
+  const [renamingPageId, setRenamingPageId] = useState<WebsitePublicPageId | null>(null)
   const [dnsOpen, setDnsOpen] = useState(false)
   const [isHairPlumbingAccount, setIsHairPlumbingAccount] = useState(false)
   const [historyTick, setHistoryTick] = useState(0)
@@ -391,8 +416,11 @@ export default function WebsiteBuilderPage() {
   }, [load])
 
   useEffect(() => {
-    if (!contextMenu) return
-    const close = () => setContextMenu(null)
+    if (!contextMenu && !pageMenu) return
+    const close = () => {
+      setContextMenu(null)
+      setPageMenu(null)
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close()
     }
@@ -408,7 +436,7 @@ export default function WebsiteBuilderPage() {
       window.removeEventListener("keydown", onKey)
       window.removeEventListener("pointerdown", onPointer, true)
     }
-  }, [contextMenu])
+  }, [contextMenu, pageMenu])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -545,37 +573,41 @@ export default function WebsiteBuilderPage() {
     setSettings((s) => patchWebsiteLayoutStyle(s, previewDevice, targetId, patch))
   }
 
-  function layerIdsFor(s: BusinessPublicProfileSettings): string[] {
+  function collectLayerIds(s: BusinessPublicProfileSettings, page: WebsitePublicPageId | null): string[] {
     const styles = previewDevice === "mobile" ? s.textStylesMobile : s.textStyles
     const hidden = new Set(hiddenWebsiteEditTargetIds(styles))
+    const onPage = (id: string) => (page ? builtInLayerOnPage(id, page) : true)
     const front: string[] = []
-    const canvas = s.canvasItems.filter((item) => canvasItemVisibleOnPage(item, previewPage, s.tagline))
+    const canvas = page ? s.canvasItems.filter((item) => canvasItemVisibleOnPage(item, page, s.tagline)) : s.canvasItems
     for (let i = canvas.length - 1; i >= 0; i -= 1) front.push(`canvas.${canvas[i]!.id}`)
     const rest: string[] = []
     for (const meta of Object.values(WEBSITE_EDIT_TARGET_META)) {
-      if (meta?.kind === "text" && !hidden.has(meta.id)) rest.push(meta.id)
+      if (meta?.kind === "text" && !hidden.has(meta.id) && onPage(meta.id)) rest.push(meta.id)
     }
     s.featureCards.forEach((_, i) => {
       for (const suffix of ["title", "body"] as const) {
         const id = `feature.${i}.${suffix}`
-        if (!hidden.has(id)) rest.push(id)
+        if (!hidden.has(id) && onPage(id)) rest.push(id)
       }
     })
     s.serviceCards.forEach((_, i) => {
       for (const suffix of ["title", "body"] as const) {
         const id = `service.${i}.${suffix}`
-        if (!hidden.has(id)) rest.push(id)
+        if (!hidden.has(id) && onPage(id)) rest.push(id)
       }
     })
     for (const slot of WEBSITE_IMAGE_SLOT_OPTIONS) {
       if (slot.id === "background") continue
-      if (!hidden.has(`slot.${slot.id}`)) rest.push(`slot.${slot.id}`)
+      const id = `slot.${slot.id}`
+      if (!hidden.has(id) && onPage(id)) rest.push(id)
     }
-    for (const id of s.homeSectionOrder) {
-      if (s.homeSections[id] === false) continue
-      rest.push(`section.${id}`)
+    if (!page || page === "home") {
+      for (const id of s.homeSectionOrder) {
+        if (s.homeSections[id] === false) continue
+        rest.push(`section.${id}`)
+      }
     }
-    rest.push("slot.background")
+    if (onPage("slot.background")) rest.push("slot.background")
     const base = [...front, ...rest]
     if (!s.layerOrder?.length) return base
     const known = new Set(base)
@@ -584,16 +616,21 @@ export default function WebsiteBuilderPage() {
     return [...missing, ...kept]
   }
 
+  function layerIdsFor(s: BusinessPublicProfileSettings): string[] {
+    return collectLayerIds(s, previewPage)
+  }
+
   function moveLayer(id: string, dir: -1 | 1) {
     setSettings((s) => {
-      const order = layerIdsFor(s)
-      const index = order.indexOf(id)
+      const visible = collectLayerIds(s, previewPage)
+      const index = visible.indexOf(id)
       const nextIndex = index + dir
-      if (index < 0 || nextIndex < 0 || nextIndex >= order.length) return s
-      const next = order.slice()
-      const [row] = next.splice(index, 1)
-      next.splice(nextIndex, 0, row!)
-      return { ...s, layerOrder: next }
+      if (index < 0 || nextIndex < 0 || nextIndex >= visible.length) return s
+      const reordered = visible.slice()
+      const [row] = reordered.splice(index, 1)
+      reordered.splice(nextIndex, 0, row!)
+      const full = collectLayerIds(s, null)
+      return { ...s, layerOrder: mergeVisibleLayerOrder(full, visible, reordered) }
     })
   }
 
@@ -1079,23 +1116,50 @@ export default function WebsiteBuilderPage() {
   }
 
   function addSubPage() {
+    if (!settings.subPages.about.enabled) {
+      setSettings((s) => ({ ...s, subPages: { ...s.subPages, about: { ...s.subPages.about, enabled: true } } }))
+      setPreviewPage("about")
+      setMessage("About page added. Right-click its name to rename it.")
+      return
+    }
+    if (!settings.subPages.contact.enabled) {
+      setSettings((s) => ({ ...s, subPages: { ...s.subPages, contact: { ...s.subPages.contact, enabled: true } } }))
+      setPreviewPage("contact")
+      setMessage("Contact page added. Right-click its name to rename it.")
+      return
+    }
+    const id = `page_${Date.now().toString(36)}`
+    setSettings((s) => ({
+      ...s,
+      customPages: [...s.customPages, { id, enabled: true, title: "New page", body: "Tell customers about this topic…" }].slice(0, 6),
+    }))
+    setPreviewPage(`custom:${id}`)
+    setRenamingPageId(`custom:${id}`)
+    setMessage("Sub-page added. Right-click its name anytime to rename it.")
+  }
+
+  function renameSubPage(pageId: WebsitePublicPageId, title: string) {
+    const next = title.trim().slice(0, 80)
+    if (!next) return
     setSettings((s) => {
-      if (!s.subPages.about.enabled) {
-        return { ...s, subPages: { ...s.subPages, about: { ...s.subPages.about, enabled: true } } }
+      if (pageId === "about") {
+        return { ...s, subPages: { ...s.subPages, about: { ...s.subPages.about, title: next } } }
       }
-      if (!s.subPages.contact.enabled) {
-        return { ...s, subPages: { ...s.subPages, contact: { ...s.subPages.contact, enabled: true } } }
+      if (pageId === "contact") {
+        return { ...s, subPages: { ...s.subPages, contact: { ...s.subPages.contact, title: next } } }
       }
-      const id = `page_${Date.now().toString(36)}`
-      return {
-        ...s,
-        customPages: [
-          ...s.customPages,
-          { id, enabled: true, title: "New page", body: "Tell customers about this topic…" },
-        ].slice(0, 6),
+      if (pageId.startsWith("custom:")) {
+        const id = pageId.slice("custom:".length)
+        return { ...s, customPages: s.customPages.map((p) => (p.id === id ? { ...p, title: next } : p)) }
       }
+      return s
     })
-    setMessage("Sub-page ready — use the preview page tabs to open it.")
+  }
+
+  function openPageRenameMenu(pageId: WebsitePublicPageId, x: number, y: number) {
+    if (pageId === "home") return
+    setContextMenu(null)
+    setPageMenu({ x, y, pageId })
   }
 
   function addSocialPlatform(platform: WebsiteSocialPlatformId) {
@@ -1183,7 +1247,18 @@ export default function WebsiteBuilderPage() {
     return out
   }, [settings.workPhotoUrls, settings.canvasItems])
   const hiddenSections = WEBSITE_HOME_SECTION_OPTIONS.filter((o) => settings.homeSections[o.id] === false)
-  const hiddenFields = hiddenWebsiteEditTargetIds(layoutStyles)
+  const hiddenFields = hiddenWebsiteEditTargetIds(layoutStyles).filter((id) => builtInLayerOnPage(id, previewPage))
+  const subPageRows: Array<{ id: WebsitePublicPageId; title: string }> = []
+  if (settings.subPages.about.enabled) subPageRows.push({ id: "about", title: settings.subPages.about.title || "About Us" })
+  if (settings.subPages.contact.enabled) subPageRows.push({ id: "contact", title: settings.subPages.contact.title || "Contact Us" })
+  for (const page of settings.customPages) {
+    if (page.enabled === false) continue
+    subPageRows.push({ id: `custom:${page.id}`, title: page.title || "New page" })
+  }
+  const previewPageLabel =
+    previewPage === "home"
+      ? "Home"
+      : subPageRows.find((row) => row.id === previewPage)?.title || "this page"
   const navBar = settings.navBar ?? defaultWebsiteNavBar()
   const showTemplatesAtTop = !settings.enabled || !settings.publishedSlug
   const brandSwatches: Array<{ label: string; color: string }> = [
@@ -1315,14 +1390,64 @@ export default function WebsiteBuilderPage() {
         }
         .wb-editor {
           color: ${EDITOR_INK};
+          width: 100%;
+          max-width: 100%;
           height: 100%;
           max-height: 100%;
           min-height: 0;
-          overflow-x: hidden;
+          overflow-x: clip;
           overflow-y: auto;
           overscroll-behavior: contain;
+          box-sizing: border-box;
         }
-        .wb-editor input, .wb-editor textarea, .wb-editor select, .wb-editor button { color: ${EDITOR_INK}; }
+        .wb-editor, .wb-editor * { box-sizing: border-box; }
+        .wb-editor > *,
+        .wb-editor details,
+        .wb-editor label,
+        .wb-editor pre,
+        .wb-editor div {
+          min-width: 0;
+          max-width: 100%;
+        }
+        .wb-editor input,
+        .wb-editor textarea,
+        .wb-editor select {
+          min-width: 0;
+          max-width: 100%;
+          color: ${EDITOR_INK};
+        }
+        .wb-editor button { color: ${EDITOR_INK}; max-width: 100%; }
+        .wb-editor #website-field-inspector > :first-child {
+          min-width: 0;
+          max-width: 100%;
+        }
+        .wb-editor #website-field-inspector > :first-child > :first-child {
+          flex: 1 1 auto;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .wb-editor #website-field-inspector > :first-child > button {
+          flex: 0 0 auto;
+        }
+        .wb-layer-row {
+          min-width: 0;
+          max-width: 100%;
+        }
+        .wb-layer-label {
+          flex: 1 1 auto;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .wb-layer-actions {
+          display: flex;
+          flex: 0 0 auto;
+          align-items: center;
+          gap: 2px;
+        }
         .wb-preview {
           min-height: 0;
           height: 100%;
@@ -1368,7 +1493,7 @@ export default function WebsiteBuilderPage() {
             max-height: none;
             overflow: visible;
           }
-          .wb-editor { height: auto; max-height: 50vh; }
+          .wb-editor { height: auto; max-height: 50vh; overflow-x: clip; }
           .wb-preview { min-height: 70vh; height: auto; }
         }
       `}</style>
@@ -2212,6 +2337,89 @@ export default function WebsiteBuilderPage() {
               </button>
             ))}
           </div>
+          <div style={{ display: "grid", gap: 6 }}>
+            <div style={{ fontSize: 11, fontWeight: 800 }}>Sub-pages</div>
+            <p style={{ margin: 0, fontSize: 11, color: "#64748b", lineHeight: 1.4 }}>
+              Right-click a name to rename it. Click a name to edit that page.
+            </p>
+            {subPageRows.length === 0 ? (
+              <p style={{ margin: 0, fontSize: 11, color: "#64748b" }}>No sub-pages yet.</p>
+            ) : (
+              subPageRows.map((row) => {
+                const selected = previewPage === row.id
+                return (
+                  <div
+                    key={row.id}
+                    onClick={() => {
+                      if (renamingPageId === row.id) return
+                      setPreviewPage(row.id)
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      openPageRenameMenu(row.id, e.clientX, e.clientY)
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      minWidth: 0,
+                      maxWidth: "100%",
+                      padding: "7px 8px",
+                      borderRadius: 8,
+                      border: selected ? "2px solid #2563eb" : `1px solid ${theme.border}`,
+                      background: selected ? "#dbeafe" : "#fff",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {renamingPageId === row.id ? (
+                      <input
+                        autoFocus
+                        defaultValue={row.title}
+                        aria-label="Page name"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur()
+                          else if (e.key === "Escape") {
+                            e.currentTarget.dataset.cancel = "1"
+                            setRenamingPageId(null)
+                          }
+                        }}
+                        onBlur={(e) => {
+                          if (e.currentTarget.dataset.cancel === "1") {
+                            setRenamingPageId(null)
+                            return
+                          }
+                          renameSubPage(row.id, e.currentTarget.value)
+                          setRenamingPageId(null)
+                        }}
+                        style={{ ...field, fontSize: 12 }}
+                      />
+                    ) : (
+                      <span className="wb-layer-label" style={{ fontSize: 12, fontWeight: 800, color: EDITOR_INK }}>
+                        {row.title}
+                      </span>
+                    )}
+                  </div>
+                )
+              })
+            )}
+            {previewPage.startsWith("custom:") ? (
+              <label style={{ display: "grid", gap: 4, fontSize: 11, fontWeight: 700, minWidth: 0 }}>
+                Page text
+                <textarea
+                  rows={3}
+                  value={settings.customPages.find((p) => `custom:${p.id}` === previewPage)?.body || ""}
+                  onChange={(e) => {
+                    const id = previewPage.slice("custom:".length)
+                    setSettings((s) => ({
+                      ...s,
+                      customPages: s.customPages.map((p) => (p.id === id ? { ...p, body: e.target.value } : p)),
+                    }))
+                  }}
+                  style={{ ...field, resize: "vertical", fontSize: 12 }}
+                />
+              </label>
+            ) : null}
+          </div>
           <div style={{ fontSize: 11, fontWeight: 800, marginTop: 4 }}>Add social media link</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {WEBSITE_SOCIAL_PLATFORM_OPTIONS.map((opt) => (
@@ -2253,58 +2461,6 @@ export default function WebsiteBuilderPage() {
                     style={field}
                   />
                 </label>
-              ))}
-            </div>
-          ) : null}
-          {settings.customPages.length > 0 ? (
-            <div style={{ display: "grid", gap: 8 }}>
-              <div style={{ fontSize: 11, fontWeight: 800 }}>Custom sub-pages</div>
-              {settings.customPages.map((page) => (
-                <div key={page.id} style={{ display: "grid", gap: 6, padding: 8, borderRadius: 8, border: `1px solid ${theme.border}` }}>
-                  <input
-                    value={page.title}
-                    onChange={(e) =>
-                      setSettings((s) => ({
-                        ...s,
-                        customPages: s.customPages.map((p) => (p.id === page.id ? { ...p, title: e.target.value } : p)),
-                      }))
-                    }
-                    style={field}
-                  />
-                  <textarea
-                    rows={3}
-                    value={page.body}
-                    onChange={(e) =>
-                      setSettings((s) => ({
-                        ...s,
-                        customPages: s.customPages.map((p) => (p.id === page.id ? { ...p, body: e.target.value } : p)),
-                      }))
-                    }
-                    style={{ ...field, resize: "vertical", fontSize: 12 }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSettings((s) => ({
-                        ...s,
-                        customPages: s.customPages.filter((p) => p.id !== page.id),
-                      }))
-                    }
-                    style={{
-                      justifySelf: "start",
-                      padding: "6px 10px",
-                      borderRadius: 8,
-                      border: "1px solid #fecaca",
-                      background: "#fff1f2",
-                      color: "#b91c1c",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      fontSize: 11,
-                    }}
-                  >
-                    Remove page
-                  </button>
-                </div>
               ))}
             </div>
           ) : null}
@@ -2639,7 +2795,7 @@ export default function WebsiteBuilderPage() {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(88px, 1fr))",
+                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
                 gap: 8,
                 maxHeight: 360,
                 overflowY: "auto",
@@ -2734,7 +2890,7 @@ export default function WebsiteBuilderPage() {
         <details open style={sectionCard}>
           <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 900, color: EDITOR_INK }}>Layers</summary>
           <p style={{ margin: 0, fontSize: 11, color: "#64748b", lineHeight: 1.4 }}>
-            Top of this list sits in front when pieces overlap. Dragging on the page still moves them. This list does not change where sections sit from top to bottom.
+            Layers on {previewPageLabel}. Top of this list sits in front when pieces overlap. Dragging on the page still moves them.
           </p>
           <div style={{ display: "grid", gap: 6 }}>
             {layerIdsFor(settings).map((id) => {
@@ -2772,11 +2928,12 @@ export default function WebsiteBuilderPage() {
               return (
                 <div
                   key={id}
+                  className="wb-layer-row"
                   onClick={() => selectLayer(id)}
                   style={{
                     display: "flex",
                     alignItems: "center",
-                    gap: 8,
+                    gap: 6,
                     padding: "6px 8px",
                     borderRadius: 8,
                     border: selectedTargetId === id ? "2px solid #2563eb" : `1px solid ${theme.border}`,
@@ -2792,9 +2949,10 @@ export default function WebsiteBuilderPage() {
                   ) : (
                     <span style={{ width: 36, height: 36, borderRadius: 6, background: "#e2e8f0", flexShrink: 0 }} />
                   )}
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 800, color: EDITOR_INK }}>{label}</span>
-                  <button type="button" title="Bring forward" onClick={(e) => { e.stopPropagation(); moveLayer(id, -1) }} style={{ border: "none", background: "transparent", cursor: "pointer", color: EDITOR_INK, fontWeight: 900 }}>↑</button>
-                  <button type="button" title="Send backward" onClick={(e) => { e.stopPropagation(); moveLayer(id, 1) }} style={{ border: "none", background: "transparent", cursor: "pointer", color: EDITOR_INK, fontWeight: 900 }}>↓</button>
+                  <span className="wb-layer-label" style={{ fontSize: 12, fontWeight: 800, color: EDITOR_INK }}>{label}</span>
+                  <span className="wb-layer-actions">
+                  <button type="button" title="Bring forward" onClick={(e) => { e.stopPropagation(); moveLayer(id, -1) }} style={{ border: "none", background: "transparent", cursor: "pointer", color: EDITOR_INK, fontWeight: 900, padding: "2px 4px" }}>↑</button>
+                  <button type="button" title="Send backward" onClick={(e) => { e.stopPropagation(); moveLayer(id, 1) }} style={{ border: "none", background: "transparent", cursor: "pointer", color: EDITOR_INK, fontWeight: 900, padding: "2px 4px" }}>↓</button>
                   <button type="button" onClick={(e) => { e.stopPropagation(); openFieldInspector(id) }} style={{ border: `1px solid ${theme.border}`, background: "#fff", borderRadius: 6, padding: "2px 6px", cursor: "pointer", color: EDITOR_INK, fontWeight: 800, fontSize: 11 }}>Edit</button>
                   <button
                     type="button"
@@ -2814,10 +2972,13 @@ export default function WebsiteBuilderPage() {
                   >
                     Remove
                   </button>
+                  </span>
                 </div>
               )
             })}
           </div>
+          {previewPage === "home" ? (
+            <>
           <div style={{ fontSize: 12, fontWeight: 900, color: EDITOR_INK, marginTop: 10 }}>Add / restore sections</div>
           {hiddenSections.length === 0 ? (
             <p style={{ margin: 0, fontSize: 12, color: "#64748b" }}>All sections are on the page.</p>
@@ -2843,6 +3004,8 @@ export default function WebsiteBuilderPage() {
               ))}
             </div>
           )}
+            </>
+          ) : null}
           <div style={{ fontSize: 12, fontWeight: 900, color: EDITOR_INK, marginTop: 10 }}>Hidden fields</div>
           {hiddenFields.length === 0 ? (
             <p style={{ margin: 0, fontSize: 12, color: "#64748b" }}>
@@ -3061,14 +3224,19 @@ Working URL today: ${slug ? businessWebProfilePublicUrl(slug, typeof window !== 
             {(
               [
                 ["home", "Home"],
-                ["about", "About"],
-                ["contact", "Contact"],
+                ["about", settings.subPages.about.title || "About"],
+                ["contact", settings.subPages.contact.title || "Contact"],
               ] as const
             ).map(([id, name]) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setPreviewPage(id)}
+                onContextMenu={(e) => {
+                  if (id === "home") return
+                  e.preventDefault()
+                  openPageRenameMenu(id, e.clientX, e.clientY)
+                }}
                 style={{
                   padding: "7px 12px",
                   borderRadius: 8,
@@ -3078,6 +3246,10 @@ Working URL today: ${slug ? businessWebProfilePublicUrl(slug, typeof window !== 
                   fontWeight: 800,
                   fontSize: 12,
                   cursor: "pointer",
+                  maxWidth: 160,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
                 }}
               >
                 {name}
@@ -3090,6 +3262,10 @@ Working URL today: ${slug ? businessWebProfilePublicUrl(slug, typeof window !== 
                   key={page.id}
                   type="button"
                   onClick={() => setPreviewPage(id)}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    openPageRenameMenu(id, e.clientX, e.clientY)
+                  }}
                   style={{
                     padding: "7px 12px",
                     borderRadius: 8,
@@ -3099,6 +3275,10 @@ Working URL today: ${slug ? businessWebProfilePublicUrl(slug, typeof window !== 
                     fontWeight: 800,
                     fontSize: 12,
                     cursor: "pointer",
+                    maxWidth: 160,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
                   }}
                 >
                   {page.title || "Page"}
@@ -3208,6 +3388,76 @@ Working URL today: ${slug ? businessWebProfilePublicUrl(slug, typeof window !== 
             </div>
           )}
         </div>
+
+        {pageMenu ? (
+          <div
+            role="menu"
+            data-wb-context-menu
+            style={{
+              position: "fixed",
+              left: pageMenu.x,
+              top: pageMenu.y,
+              zIndex: 80,
+              minWidth: 140,
+              background: "#fff",
+              border: "1px solid #94a3b8",
+              borderRadius: 6,
+              boxShadow: "0 8px 24px rgba(15,23,42,0.18)",
+              padding: 4,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const id = pageMenu.pageId
+                setPageMenu(null)
+                setPreviewPage(id)
+                setRenamingPageId(id)
+              }}
+              style={{
+                display: "block",
+                width: "100%",
+                textAlign: "left",
+                border: "none",
+                background: "transparent",
+                padding: "8px 10px",
+                borderRadius: 4,
+                cursor: "pointer",
+                fontWeight: 800,
+                fontSize: 13,
+                color: EDITOR_INK,
+              }}
+            >
+              Rename
+            </button>
+            {pageMenu.pageId.startsWith("custom:") ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const id = pageMenu.pageId.slice("custom:".length)
+                  setSettings((s) => ({ ...s, customPages: s.customPages.filter((p) => p.id !== id) }))
+                  if (previewPage === pageMenu.pageId) setPreviewPage("home")
+                  setPageMenu(null)
+                }}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  textAlign: "left",
+                  border: "none",
+                  background: "transparent",
+                  padding: "8px 10px",
+                  borderRadius: 4,
+                  cursor: "pointer",
+                  fontWeight: 800,
+                  fontSize: 13,
+                  color: "#b91c1c",
+                }}
+              >
+                Remove page
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {contextMenu ? (
           <div

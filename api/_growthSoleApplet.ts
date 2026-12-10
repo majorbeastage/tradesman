@@ -1,6 +1,8 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node"
-import { createClient } from "@supabase/supabase-js"
+import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { pickSupabaseAnonKeyForServer, pickSupabaseUrlForServer } from "./_communications.js"
+import { PLATFORM_OPS_ADMIN_EMAILS, resolveAccountStructureOwnerId } from "../src/lib/accountStructureOwner.js"
+import { isAdminPortalRole } from "../src/lib/profileRoles.js"
 
 type SoleClient = {
   id: string
@@ -39,6 +41,24 @@ async function soleReq<T>(path: string, init?: RequestInit): Promise<T> {
   return data
 }
 
+function readJsonBody(req: VercelRequest): Record<string, unknown> {
+  const raw = req.body as unknown
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw) as unknown
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+    } catch {
+      return {}
+    }
+  }
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>
+  return {}
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+}
+
 function readStoredToken(metadata: unknown): { token?: string; clientId?: string } {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return {}
   const root = metadata as Record<string, unknown>
@@ -71,19 +91,36 @@ export async function handleGrowthSoleApplet(req: VercelRequest, res: VercelResp
     global: { headers: { Authorization: authHeader } },
   })
 
-  const [{ data: profile }, auth] = await Promise.all([
-    userClient.from("profiles").select("email, display_name, metadata").eq("id", userId).maybeSingle(),
+  const [{ data: caller }, auth] = await Promise.all([
+    userClient.from("profiles").select("role, email, display_name, metadata").eq("id", userId).maybeSingle(),
     userClient.auth.getUser(),
   ])
 
-  const email = String(profile?.email || auth.data.user?.email || "").trim().toLowerCase()
+  const admin = isAdminPortalRole(typeof caller?.role === "string" ? caller.role : null)
+  const requested = String(readJsonBody(req).profileId || "").trim()
+  let profileId = userId
+  let orgOwnerId = userId
+  if (admin) {
+    orgOwnerId = await resolveAccountStructureOwnerId(userClient, userId)
+    profileId = requested && isUuid(requested) ? requested : orgOwnerId
+  }
+
+  const profile =
+    profileId === userId
+      ? caller
+      : (await userClient.from("profiles").select("role, email, display_name, metadata").eq("id", profileId).maybeSingle()).data
+
+  const email = String(profile?.email || (profileId === userId ? auth.data.user?.email : "") || "").trim().toLowerCase()
   const displayName = String(profile?.display_name || email || "Tradesman shop").trim()
   if (!email) {
     res.status(400).json({ error: "This Tradesman profile needs an email before SOLE can issue an applet." })
     return
   }
 
-  const stored = readStoredToken(profile?.metadata)
+  const stored = await resolveAppletToken(userClient, profile?.metadata, {
+    shareOrg: admin && profileId === orgOwnerId,
+    callerMetadata: caller?.metadata,
+  })
   const listed = await soleReq<{ clients: SoleClient[] }>("/api/user/clients")
   let client =
     listed.clients.find((c) => stored.token && c.token === stored.token) ||
@@ -110,7 +147,7 @@ export async function handleGrowthSoleApplet(req: VercelRequest, res: VercelResp
       issuedAt: new Date().toISOString(),
     },
   }
-  const { error: saveErr } = await userClient.from("profiles").update({ metadata: nextMeta }).eq("id", userId)
+  const { error: saveErr } = await userClient.from("profiles").update({ metadata: nextMeta }).eq("id", profileId)
   if (saveErr) {
     res.status(400).json({ error: saveErr.message })
     return
@@ -126,5 +163,27 @@ export async function handleGrowthSoleApplet(req: VercelRequest, res: VercelResp
       status: client.status,
       connections: client.connections || [],
     },
+    sharedOrganization: admin && profileId === orgOwnerId,
   })
+}
+
+async function resolveAppletToken(
+  userClient: SupabaseClient,
+  ownerMetadata: unknown,
+  opts: { shareOrg: boolean; callerMetadata: unknown },
+): Promise<{ token?: string; clientId?: string }> {
+  const onOwner = readStoredToken(ownerMetadata)
+  if (onOwner.token || !opts.shareOrg) return onOwner
+  const onCaller = readStoredToken(opts.callerMetadata)
+  if (onCaller.token) return onCaller
+  const { data: peers } = await userClient
+    .from("profiles")
+    .select("email, metadata")
+    .in("email", [...PLATFORM_OPS_ADMIN_EMAILS])
+  for (const email of PLATFORM_OPS_ADMIN_EMAILS) {
+    const peer = (peers || []).find((row) => String(row.email || "").trim().toLowerCase() === email)
+    const token = readStoredToken(peer?.metadata)
+    if (token.token) return token
+  }
+  return {}
 }

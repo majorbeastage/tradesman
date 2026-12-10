@@ -40,6 +40,7 @@ import {
 } from "../lib/sandboxDemoTeam"
 import { isSandboxProfile } from "../lib/sandboxEnvironment"
 import { withTimeout } from "../lib/withTimeout"
+import { readCachedViewAsUsers, writeCachedViewAsUsers } from "../lib/profileSessionCache"
 
 const STORAGE_VIEW_ROLE = "tradesman_portal_view_role"
 const STORAGE_TARGET_USER = "tradesman_portal_target_user"
@@ -453,11 +454,17 @@ export function PortalViewProvider({ children, onShellChange }: Props) {
       isSelf: true,
     }
     if (authRole === "admin") adminSelfRowRef.current = selfRow
+    const cachedUsers = readCachedViewAsUsers(authUserId)
     if (!usersLoadedOnceRef.current) {
-      setManageableUsers([selfRow])
-      setOrgScopedUsers([selfRow])
+      if (cachedUsers) {
+        setManageableUsers(cachedUsers.directory)
+        setOrgScopedUsers(cachedUsers.orgRows.length ? cachedUsers.orgRows : cachedUsers.directory)
+      } else {
+        setManageableUsers([selfRow])
+        setOrgScopedUsers([selfRow])
+      }
     }
-    const showSpinner = !usersLoadedOnceRef.current
+    const showSpinner = !usersLoadedOnceRef.current && !cachedUsers
     if (showSpinner) setLoadingUsers(true)
     setError("")
     ;(async () => {
@@ -479,12 +486,12 @@ export function PortalViewProvider({ children, onShellChange }: Props) {
           }
           return { directory: [selfRow], orgRows: [selfRow] }
         }
-        const loaded = await withTimeout(loadDirectory(), 4000)
+        const loaded = await loadDirectory()
         rows = loaded.directory
         orgRows = loaded.orgRows
         const demoSourceId = resolveDemoTeamSourceUserId(authUserId, targetUserId)
         try {
-          const team = await withTimeout(loadSandboxDemoTeamForProfile(demoSourceId), 2000)
+          const team = await withTimeout(loadSandboxDemoTeamForProfile(demoSourceId), 8000)
           setSandboxDemoTeam(team)
           rows = appendSandboxDemoRows(rows, team)
           orgRows = appendSandboxDemoRows(orgRows, team)
@@ -494,12 +501,19 @@ export function PortalViewProvider({ children, onShellChange }: Props) {
         if (loadSeq !== usersLoadSeqRef.current) return
         setManageableUsers(rows)
         setOrgScopedUsers(orgRows)
+        writeCachedViewAsUsers(authUserId, rows, orgRows)
         usersLoadedOnceRef.current = true
       } catch (e) {
         if (loadSeq !== usersLoadSeqRef.current) return
+        const cached = readCachedViewAsUsers(authUserId)
         setError(e instanceof Error ? e.message : "Could not load users.")
-        setManageableUsers((prev) => (prev.length > 0 ? prev : [selfRow]))
-        setOrgScopedUsers((prev) => (prev.length > 0 ? prev : [selfRow]))
+        if (cached) {
+          setManageableUsers(cached.directory)
+          setOrgScopedUsers(cached.orgRows.length ? cached.orgRows : cached.directory)
+        } else {
+          setManageableUsers((prev) => (prev.length > 0 ? prev : [selfRow]))
+          setOrgScopedUsers((prev) => (prev.length > 0 ? prev : [selfRow]))
+        }
         usersLoadedOnceRef.current = true
       } finally {
         if (loadSeq === usersLoadSeqRef.current) setLoadingUsers(false)

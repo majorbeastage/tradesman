@@ -450,6 +450,26 @@ function TeamUserCard({
               <label style={{ fontSize: 12, color: theme.text, display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
                 <input
                   type="checkbox"
+                  checked={policy.allow_project_workflows === true}
+                  disabled={savingUserId === member.userId}
+                  onChange={(e) => updatePermissionDraft(member.userId, { allow_project_workflows: e.target.checked })}
+                />
+                Include advanced Project Workflows and views
+              </label>
+
+              <label style={{ fontSize: 12, color: theme.text, display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={policy.allow_department_sub_workflows !== false}
+                  disabled={savingUserId === member.userId}
+                  onChange={(e) => updatePermissionDraft(member.userId, { allow_department_sub_workflows: e.target.checked })}
+                />
+                Include Departmental Sub-Workflows
+              </label>
+
+              <label style={{ fontSize: 12, color: theme.text, display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
                   checked={policy.allow_operations_tab === true}
                   disabled={savingUserId === member.userId}
                   onChange={(e) =>

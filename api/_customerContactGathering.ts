@@ -4,7 +4,19 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { firstEnv, normalizePhone, samePhoneDigits } from "./_communications.js"
-import { isPromotionalEmailAddress, mergeCustomerHubMetadata } from "./_customerContactKind.js"
+import {
+  isPromotionalEmailAddress,
+  mergeCustomerHubMetadata,
+  parseCustomerHubKind,
+} from "./_customerContactKind.js"
+import {
+  collectSignaturePhoneCandidate,
+  highConfidenceSignaturePhone,
+  isPertinentPersonalPhone,
+  phoneDigitsKey as signaturePhoneDigitsKey,
+  stripQuotedEmailContent,
+  type SignaturePhoneCandidate,
+} from "./_emailSignatureContact.js"
 import { parseEmailAddressFromHeader } from "./_emailThreadHeaders.js"
 
 /** Server-side Nominatim geocode (self-contained — no ../src imports for Vercel). */
@@ -52,12 +64,10 @@ const NOREPLY_RE = /(?:noreply|no-reply|donotreply|mailer-daemon|postmaster)/i
 const GENERIC_NAME_RE = /^unknown\s*\(/i
 const MAX_GATHERED_EMAILS = 4
 
-/** Cut quoted reply chains before scanning email bodies (avoids CC/thread participant noise). */
-const QUOTED_REPLY_SPLIT_RE =
-  /\n(?:On .{8,200} wrote:\s*(?:\n|$)|-{3,}\s*Original Message\s*-{3,}|From:\s*.+\n(?:Sent|Date):\s*.+\n(?:To|Cc):\s*.+\n(?:Subject|Subj):\s*)/i
-
 const EXPLICIT_EMAIL_RE =
   /\b(?:my email is|email (?:is|me at|address is)|reach me at|contact me at|send (?:it )?to|you can reach me at)\s*[:\s]*<?([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})>?/gi
+const EXPLICIT_PHONE_RE =
+  /\b(?:my (?:cell|mobile|phone|number)|call me(?: at)?|reach me(?: at)?|text me(?: at)?)\s*[:\s]*((?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?)\d{3}[-.\s]?\d{4})\b/gi
 
 type CommEventRow = {
   direction?: string | null
@@ -112,17 +122,6 @@ function isBlockedPhone(phone: string, blocked: Set<string>): boolean {
     if (samePhoneDigits(phone, b)) return true
   }
   return false
-}
-
-function stripQuotedEmailContent(text: string): string {
-  let t = text.replace(/\r\n/g, "\n")
-  const split = t.search(QUOTED_REPLY_SPLIT_RE)
-  if (split > 40) t = t.slice(0, split)
-  t = t
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith(">"))
-    .join("\n")
-  return t.trim()
 }
 
 function isInboundDirection(direction: string | null | undefined): boolean {
@@ -186,6 +185,21 @@ function extractPhonesFromText(text: string, blocked: Set<string>): string[] {
     const norm = normalizePhone(raw)
     const key = phoneDigitsKey(norm)
     if (!key || key.length < 10 || seen.has(key) || isBlockedPhone(norm, blocked)) continue
+    if (!isPertinentPersonalPhone(norm)) continue
+    seen.add(key)
+    out.push(norm)
+  }
+  return out
+}
+
+function extractExplicitPhonesFromText(text: string, blocked: Set<string>): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const m of text.matchAll(EXPLICIT_PHONE_RE)) {
+    const norm = normalizePhone(m[1] ?? "")
+    const key = phoneDigitsKey(norm)
+    if (!key || key.length < 10 || seen.has(key) || isBlockedPhone(norm, blocked)) continue
+    if (!isPertinentPersonalPhone(norm)) continue
     seen.add(key)
     out.push(norm)
   }
@@ -351,6 +365,33 @@ function extractCustomerEmailsFromEvents(events: CommEventRow[], blockDomains: S
   return out.slice(0, MAX_GATHERED_EMAILS)
 }
 
+function collectSignaturePhoneCandidatesFromEvents(
+  events: CommEventRow[],
+  blocked: Set<string>,
+): SignaturePhoneCandidate[] {
+  const out: SignaturePhoneCandidate[] = []
+  const seen = new Set<string>()
+  for (let i = events.length - 1; i >= 0 && out.length < 5; i--) {
+    const ev = events[i]
+    if (!ev || ev.event_type !== "email" || !isInboundDirection(ev.direction)) continue
+    const meta = eventMetadata(ev)
+    const fromRaw = meta.from ?? meta.from_email ?? meta.sender
+    const fromEmail =
+      typeof fromRaw === "string" && fromRaw.trim() ? parseEmailAddressFromHeader(fromRaw) : ""
+    const body = typeof ev.body === "string" ? ev.body : ""
+    const subject = typeof ev.subject === "string" ? ev.subject : ""
+    const candidate = collectSignaturePhoneCandidate({ fromEmail, subject, body })
+    if (!candidate) continue
+    candidate.phones = candidate.phones.filter((p) => !isBlockedPhone(p, blocked) && isPertinentPersonalPhone(p))
+    if (!candidate.phones.length) continue
+    const key = candidate.phones.map((p) => signaturePhoneDigitsKey(p)).join("|")
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(candidate)
+  }
+  return out
+}
+
 async function buildCustomerContactCorpus(
   supabase: SupabaseClient,
   userId: string,
@@ -396,8 +437,10 @@ async function buildCustomerContactCorpus(
       if (sender && sender !== "customer") continue
       const content = String((m as { content?: string }).content ?? "").trim()
       if (content) {
-        chunks.push(content.includes("@") ? stripQuotedEmailContent(content) : content)
-        smsCallChunks.push(content.includes("@") ? stripQuotedEmailContent(content) : content)
+        const emailLike = content.includes("@") || /\[Message-ID:/i.test(content)
+        const cleaned = emailLike ? stripQuotedEmailContent(content) : content
+        if (cleaned) chunks.push(cleaned)
+        if (!emailLike && cleaned) smsCallChunks.push(cleaned)
       }
     }
   }
@@ -425,15 +468,27 @@ function pickBestAddress(candidates: string[]): string | null {
 
 function extractContactSignalsFromCorpus(
   corpus: string,
+  smsCallCorpus: string,
   blocked: { phones: Set<string>; emailDomains: Set<string> },
   emailCandidates: string[],
 ): GatheredContactSignals {
-  const phones = extractPhonesFromText(corpus, blocked.phones)
+  const phones = [
+    ...extractPhonesFromText(smsCallCorpus, blocked.phones),
+    ...extractExplicitPhonesFromText(corpus, blocked.phones),
+  ]
+  const seen = new Set<string>()
+  const uniquePhones: string[] = []
+  for (const p of phones) {
+    const key = phoneDigitsKey(p)
+    if (seen.has(key)) continue
+    seen.add(key)
+    uniquePhones.push(p)
+  }
   const addresses = extractAddressesFromText(corpus)
   const displayName = extractNameFromText(corpus)
   return {
     displayName,
-    phones,
+    phones: uniquePhones,
     emails: emailCandidates.slice(0, MAX_GATHERED_EMAILS),
     serviceAddress: pickBestAddress(addresses),
   }
@@ -452,7 +507,7 @@ async function aiExtractContactSignals(corpus: string): Promise<Partial<Gathered
           {
             role: "system",
             content:
-              'Extract customer contact details from contractor conversation history. Reply with one JSON object only: displayName (string or empty), phone (string digits, US if possible, or empty), email (string or empty), serviceAddress (full US mailing address or empty). Only include values clearly stated by the customer as their own contact info. Ignore CC/BCC recipients, quoted reply headers, signatures from other people, and contractor/staff addresses. Do not invent data.',
+              'Extract only pertinent customer contact details a contractor would actually use to call or visit this person. Reply with one JSON object: displayName, phone, email, serviceAddress (each string or empty). Include a phone only when a real person clearly gave their own number — including their personal email signature under the latest reply. Leave phone empty when unsure, or when the number is spam, marketing, a company 800 line, fax, legal footer, quoted someone else, or a no-reply/automated message. Ignore CC/BCC, contractor/staff numbers, and extra noise. Do not invent data and do not vacuum every number you see.',
           },
           { role: "user", content: corpus.slice(0, 12_000) },
         ],
@@ -473,12 +528,79 @@ async function aiExtractContactSignals(corpus: string): Promise<Partial<Gathered
     const displayName = String(parsed.displayName ?? "").trim()
     return {
       displayName: displayName || null,
-      phones: phone && phoneDigitsKey(phone).length >= 10 ? [phone] : [],
+      phones: phone && isPertinentPersonalPhone(phone) ? [phone] : [],
       emails: email && email.includes("@") ? [email] : [],
       serviceAddress: serviceAddress.length >= 12 ? serviceAddress : null,
     }
   } catch {
     return null
+  }
+}
+
+async function aiDecideSenderSignaturePhones(candidates: SignaturePhoneCandidate[]): Promise<string[]> {
+  if (!candidates.length) return []
+  const fallback = (): string[] => {
+    const out: string[] = []
+    const seen = new Set<string>()
+    for (const c of candidates) {
+      const phone = highConfidenceSignaturePhone(c.signatureBlock, c.phones)
+      if (!phone) continue
+      const key = phoneDigitsKey(phone)
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(phone)
+    }
+    return out.slice(0, 1)
+  }
+
+  const key = firstEnv("OPENAI_API_KEY")
+  if (!key) return fallback()
+
+  const payload = candidates.slice(0, 5).map((c, i) => ({
+    id: i + 1,
+    from: c.fromEmail,
+    subject: c.subject.slice(0, 160),
+    reply: c.replyPreview.slice(0, 400),
+    signature: c.signatureBlock.slice(0, 400),
+    phones: c.phones,
+  }))
+
+  try {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: firstEnv("OPENAI_MODEL") || "gpt-4o-mini",
+        messages: [
+          {
+            role: "system",
+            content:
+              'You decide whether to store a phone on a contractor customer profile. Accept only pertinent info: a real person wrote the inbound email, and the number is clearly THAT person\'s own cell/direct/signature phone. Reject spam, newsletters, auto-replies, ticket systems, legal/confidentiality footers, company 800 lines, fax, quoted other people, "call our office" marketing, and anything you are not sure about. When unsure, reject. Reply JSON only: {"accept":boolean,"phone":"digits or empty","reason":"short"}. At most one phone.',
+          },
+          {
+            role: "user",
+            content: JSON.stringify({ candidates: payload }),
+          },
+        ],
+        max_tokens: 160,
+        temperature: 0.1,
+        response_format: { type: "json_object" },
+      }),
+    })
+    const raw = await res.text()
+    if (!res.ok) return fallback()
+    const j = JSON.parse(raw) as { choices?: { message?: { content?: string } }[] }
+    const content = j.choices?.[0]?.message?.content?.trim()
+    if (!content) return fallback()
+    const parsed = JSON.parse(content) as { accept?: unknown; phone?: unknown }
+    if (parsed.accept !== true) return []
+    const phone = normalizePhone(String(parsed.phone ?? ""))
+    if (!isPertinentPersonalPhone(phone)) return []
+    const allowed = new Set(candidates.flatMap((c) => c.phones.map((p) => phoneDigitsKey(p))))
+    if (!allowed.has(phoneDigitsKey(phone))) return fallback()
+    return [phone]
+  } catch {
+    return fallback()
   }
 }
 
@@ -510,7 +632,7 @@ async function applyGatheredContactToCustomer(
   userId: string,
   customerId: string,
   signals: GatheredContactSignals,
-  opts: { force?: boolean; source: string },
+  opts: { force?: boolean; source: string; signaturePhones?: string[] },
 ): Promise<string[]> {
   const updated: string[] = []
   const { data: cust } = await supabase
@@ -529,6 +651,9 @@ async function applyGatheredContactToCustomer(
 
   const rows = (idents ?? []) as { type: string; value: string }[]
   const hasPrimaryPhone = rows.some((r) => r.type === "phone" && r.value.trim())
+  const hasAnyPhone = rows.some(
+    (r) => (r.type === "phone" || r.type === "additional_phone") && String(r.value ?? "").trim(),
+  )
   const hasPrimaryEmail = rows.some((r) => r.type === "email" && r.value.trim())
   const existingPhones = new Set(rows.filter((r) => r.type === "phone" || r.type === "additional_phone").map((r) => phoneDigitsKey(r.value)))
   const existingEmails = new Set(
@@ -566,11 +691,29 @@ async function applyGatheredContactToCustomer(
     updated.push("service address")
   }
 
+  const signatureBest = !hasAnyPhone ? pickBestPhone(opts.signaturePhones ?? []) : null
+  if (signatureBest) {
+    const key = phoneDigitsKey(signatureBest)
+    if (key && !existingPhones.has(key)) {
+      await supabase.from("customer_identifiers").insert({
+        user_id: userId,
+        customer_id: customerId,
+        type: "phone",
+        value: signatureBest,
+        is_primary: true,
+        verified: false,
+      })
+      updated.push("phone")
+      existingPhones.add(key)
+    }
+  }
+
   const bestPhone = pickBestPhone(signals.phones)
   if (bestPhone) {
     const key = phoneDigitsKey(bestPhone)
+    const alreadyFilledPrimary = updated.includes("phone") || hasPrimaryPhone
     if (!existingPhones.has(key)) {
-      const type = hasPrimaryPhone ? "additional_phone" : "phone"
+      const type = alreadyFilledPrimary ? "additional_phone" : "phone"
       await supabase.from("customer_identifiers").insert({
         user_id: userId,
         customer_id: customerId,
@@ -647,7 +790,18 @@ export async function gatherAndApplyCustomerContactFromHistory(
   if (extra) corpus = `${corpus}\n\n---\n\n${extra}`.slice(0, CORPUS_LIMIT)
 
   const emailCandidates = extractCustomerEmailsFromEvents(inboundEvents, blocked.emailDomains, smsCallCorpus)
-  let signals = extractContactSignalsFromCorpus(corpus, blocked, emailCandidates)
+  const { data: hubRow } = await supabase
+    .from("customers")
+    .select("metadata")
+    .eq("id", customerId)
+    .eq("user_id", userId)
+    .maybeSingle()
+  const skipSignature = parseCustomerHubKind(hubRow?.metadata) === "promotional"
+  const signatureCandidates = skipSignature
+    ? []
+    : collectSignaturePhoneCandidatesFromEvents(inboundEvents, blocked.phones)
+  const signaturePhones = await aiDecideSenderSignaturePhones(signatureCandidates)
+  let signals = extractContactSignalsFromCorpus(corpus, smsCallCorpus, blocked, emailCandidates)
   const needsAi =
     !signals.serviceAddress ||
     signals.phones.length === 0 ||
@@ -658,9 +812,7 @@ export async function gatherAndApplyCustomerContactFromHistory(
     if (ai) {
       signals = {
         displayName: signals.displayName || ai.displayName || null,
-        phones: [...new Set([...signals.phones, ...(ai.phones ?? [])])].filter(
-          (p) => !isBlockedPhone(p, blocked.phones),
-        ),
+        phones: signals.phones,
         emails: mergeEmailSignals(signals.emails, ai, blocked.emailDomains),
         serviceAddress: signals.serviceAddress || ai.serviceAddress || null,
       }
@@ -670,6 +822,7 @@ export async function gatherAndApplyCustomerContactFromHistory(
   const updatedFields = await applyGatheredContactToCustomer(supabase, userId, customerId, signals, {
     force: opts?.force === true,
     source: opts?.source ?? "history_scan",
+    signaturePhones,
   })
 
   const message =
@@ -684,4 +837,51 @@ export async function gatherAndApplyCustomerContactFromHistory(
     corpusChars: corpus.length,
     message,
   }
+}
+
+/** Inbound email: fill main phone from the sender's signature only when the profile has none. */
+export async function applyInboundEmailSignaturePhoneIfMissing(
+  supabase: SupabaseClient,
+  userId: string,
+  customerId: string,
+  opts: { fromEmail: string; subject?: string; body: string },
+): Promise<string | null> {
+  const candidate = collectSignaturePhoneCandidate({
+    fromEmail: opts.fromEmail,
+    subject: opts.subject,
+    body: opts.body,
+  })
+  if (!candidate) return null
+
+  const { data: cust } = await supabase
+    .from("customers")
+    .select("metadata")
+    .eq("id", customerId)
+    .eq("user_id", userId)
+    .maybeSingle()
+  if (!cust || parseCustomerHubKind(cust.metadata) === "promotional") return null
+
+  const { data: idents } = await supabase
+    .from("customer_identifiers")
+    .select("type, value")
+    .eq("user_id", userId)
+    .eq("customer_id", customerId)
+  const hasPhone = ((idents ?? []) as { type: string; value: string }[]).some(
+    (r) => (r.type === "phone" || r.type === "additional_phone") && String(r.value ?? "").trim(),
+  )
+  if (hasPhone) return null
+
+  const blocked = await loadBlockedContactValues(supabase, userId)
+  candidate.phones = candidate.phones.filter((p) => !isBlockedPhone(p, blocked.phones) && isPertinentPersonalPhone(p))
+  const phones = await aiDecideSenderSignaturePhones(candidate.phones.length ? [candidate] : [])
+  if (!phones.length) return null
+
+  const updated = await applyGatheredContactToCustomer(
+    supabase,
+    userId,
+    customerId,
+    { displayName: null, phones: [], emails: [], serviceAddress: null },
+    { source: "inbound_email_signature", signaturePhones: phones },
+  )
+  return updated.includes("phone") ? phones[0] ?? null : null
 }

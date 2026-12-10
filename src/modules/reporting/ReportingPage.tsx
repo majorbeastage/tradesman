@@ -7,6 +7,7 @@ import { normalizeCommunicationUrgency } from "../../lib/customerUrgency"
 import { loadTodayWorkSnapshot, type TodayWorkSnapshot } from "../../lib/todayWorkReport"
 import { isOfficeManagerLikeRole } from "../../lib/profileRoles"
 import { theme } from "../../styles/theme"
+import FieldOpsPanel from "../../components/FieldOpsPanel"
 
 type Period = "30d" | "90d" | "365d"
 
@@ -162,6 +163,7 @@ export default function ReportingPage() {
       <p style={{ color: "#94a3b8", lineHeight: 1.55, margin: "0 0 16px" }}>
         Summaries from data already in your workspace — filter by period, explore charts, and download CSV slices for spreadsheets.
       </p>
+      <FieldOpsPanel supabase={supabase} userId={reportingUserId} />
 
       <button
         type="button"

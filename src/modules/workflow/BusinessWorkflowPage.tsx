@@ -55,6 +55,21 @@ import {
 } from "../../lib/savedWorkflows"
 import WorkflowHubPanels, { WorkflowHubNavButtons, WorkflowVoiceAttendant } from "../../components/workflow/WorkflowHubPanels"
 import {
+  businessWorkflowToProjectEntry,
+  loadProjectWorkflowsFromMetadata,
+  mergeProjectWorkflowsMetadata,
+  projectWorkflowEntryToDoc,
+  upsertProjectWorkflowEntry,
+  type ProjectWorkflowsLibrary,
+} from "../../lib/projectWorkflows"
+import { loadProjectHubPrefsFromMetadata, mergeProjectHubPrefsMetadata, type ProjectHubPrefsV1 } from "../../lib/projectHubPrefs"
+import {
+  applyDocumentNumberSettingsToMeta,
+  parseDocumentNumberSettings,
+  type DocumentNumberFormatSettings,
+} from "../../lib/documentNumberFormat"
+import { useProjectHubAccess } from "../../hooks/useProjectHubAccess"
+import {
   canvasPointFromEvent,
   connectorIn,
   connectorOut,
@@ -109,7 +124,13 @@ export default function BusinessWorkflowPage({ setPage }: Props) {
   const [orgChart, setOrgChart] = useState<OrganizationChartDoc | null>(null)
   const [externalContacts, setExternalContacts] = useState<ExternalContactsDoc>(() => createExampleExternalContacts())
   const [savedLibrary, setSavedLibrary] = useState<SavedWorkflowsLibrary>(() => ({ v: 1, entries: [], updated_at: new Date().toISOString() }))
-  const [hubPanel, setHubPanel] = useState<"saved" | "dept-customer" | null>(null)
+  const [projectLibrary, setProjectLibrary] = useState<ProjectWorkflowsLibrary>(() => ({ v: 1, entries: [], updated_at: new Date().toISOString() }))
+  const [hubPrefs, setHubPrefs] = useState<ProjectHubPrefsV1>(() => loadProjectHubPrefsFromMetadata(null))
+  const [projectNumber, setProjectNumber] = useState<DocumentNumberFormatSettings>(() => parseDocumentNumberSettings({}, "project"))
+  const projectHubAccess = useProjectHubAccess()
+  const [hubPanel, setHubPanel] = useState<"saved" | "dept-customer" | "projects" | "settings" | null>(null)
+  const [editingProjectWorkflowId, setEditingProjectWorkflowId] = useState<string | null>(null)
+  const liveDocHoldRef = useRef<BusinessWorkflowDoc | null>(null)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; target: "node" | "edge" | "canvas"; id?: string } | null>(null)
   const clipboardRef = useRef<{ kind: "node"; node: WorkflowNode } | null>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
@@ -146,9 +167,19 @@ export default function BusinessWorkflowPage({ setPage }: Props) {
           setOrgChart(loadOrganizationChartFromMetadata(data?.metadata))
           setExternalContacts(loadExternalContactsFromMetadata(data?.metadata))
           setSavedLibrary(loadSavedWorkflowsFromMetadata(data?.metadata))
+          setProjectLibrary(loadProjectWorkflowsFromMetadata(data?.metadata))
+          const ownerMeta =
+            data?.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
+              ? (data.metadata as Record<string, unknown>)
+              : {}
+          setProjectNumber(parseDocumentNumberSettings(ownerMeta, "project"))
         }
         const team = await loadLinkableOrgUsers(supabase, ownerId)
         if (!cancelled) setMembers(team)
+        if (userId) {
+          const { data: selfRow } = await supabase.from("profiles").select("metadata").eq("id", userId).maybeSingle()
+          if (!cancelled) setHubPrefs(loadProjectHubPrefsFromMetadata(selfRow?.metadata))
+        }
       } catch (e: unknown) {
         if (!cancelled) setErr(formatAppError(e))
       } finally {
@@ -172,6 +203,22 @@ export default function BusinessWorkflowPage({ setPage }: Props) {
             data?.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
               ? { ...(data.metadata as Record<string, unknown>) }
               : {}
+          if (editingProjectWorkflowId) {
+            const existing = projectLibrary.entries.find((e) => e.id === editingProjectWorkflowId)
+            const entry = businessWorkflowToProjectEntry(
+              synced,
+              { title: synced.title, templateId: existing?.templateId ?? null },
+              editingProjectWorkflowId,
+            )
+            if (existing) entry.created_at = existing.created_at
+            const library = upsertProjectWorkflowEntry(projectLibrary, entry)
+            const merged = mergeProjectWorkflowsMetadata(prevMeta, library)
+            const { error } = await supabase.from("profiles").update({ metadata: merged }).eq("id", structureOwnerId)
+            if (error) throw error
+            setProjectLibrary(library)
+            notifyProfileMetadataApplied(structureOwnerId, merged)
+            return
+          }
           const merged = mergeBusinessWorkflowMetadata(prevMeta, synced)
           const { error } = await supabase
             .from("profiles")
@@ -186,7 +233,7 @@ export default function BusinessWorkflowPage({ setPage }: Props) {
         }
       })()
     },
-    [structureOwnerId, canEditStructure],
+    [structureOwnerId, canEditStructure, editingProjectWorkflowId, projectLibrary],
   )
 
   const persistSavedLibrary = useCallback(
@@ -206,6 +253,85 @@ export default function BusinessWorkflowPage({ setPage }: Props) {
             .eq("id", structureOwnerId)
           if (error) throw error
           setSavedLibrary(library)
+        } catch (e: unknown) {
+          setErr(formatAppError(e))
+        } finally {
+          setSaving(false)
+        }
+      })()
+    },
+    [structureOwnerId, canEditStructure],
+  )
+
+  const persistProjectLibrary = useCallback(
+    (library: ProjectWorkflowsLibrary): Promise<void> => {
+      if (!supabase || !structureOwnerId || !canEditStructure) return Promise.resolve()
+      setSaving(true)
+      return (async () => {
+        try {
+          const { data } = await supabase.from("profiles").select("metadata").eq("id", structureOwnerId).maybeSingle()
+          const prevMeta =
+            data?.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
+              ? { ...(data.metadata as Record<string, unknown>) }
+              : {}
+          const merged = mergeProjectWorkflowsMetadata(prevMeta, library)
+          const { error } = await supabase.from("profiles").update({ metadata: merged }).eq("id", structureOwnerId)
+          if (error) throw error
+          setProjectLibrary(library)
+          notifyProfileMetadataApplied(structureOwnerId, merged)
+        } catch (e: unknown) {
+          setErr(formatAppError(e))
+        } finally {
+          setSaving(false)
+        }
+      })()
+    },
+    [structureOwnerId, canEditStructure],
+  )
+
+  const persistHubPrefs = useCallback(
+    (prefs: ProjectHubPrefsV1): Promise<void> => {
+      if (!supabase || !userId) return Promise.resolve()
+      setSaving(true)
+      return (async () => {
+        try {
+          const { data } = await supabase.from("profiles").select("metadata").eq("id", userId).maybeSingle()
+          const prevMeta =
+            data?.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
+              ? { ...(data.metadata as Record<string, unknown>) }
+              : {}
+          const merged = mergeProjectHubPrefsMetadata(prevMeta, prefs)
+          const { error } = await supabase.from("profiles").update({ metadata: merged }).eq("id", userId)
+          if (error) throw error
+          setHubPrefs(prefs)
+          notifyProfileMetadataApplied(userId, merged)
+          projectHubAccess.reload()
+        } catch (e: unknown) {
+          setErr(formatAppError(e))
+        } finally {
+          setSaving(false)
+        }
+      })()
+    },
+    [userId, projectHubAccess],
+  )
+
+  const persistProjectNumber = useCallback(
+    (input: { prefix: string; sequenceDigits: 3 | 4 | 5 | 6; enabled: boolean }): Promise<void> => {
+      if (!supabase || !structureOwnerId || !canEditStructure) return Promise.resolve()
+      setSaving(true)
+      return (async () => {
+        try {
+          const { data } = await supabase.from("profiles").select("metadata").eq("id", structureOwnerId).maybeSingle()
+          const prevMeta =
+            data?.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
+              ? { ...(data.metadata as Record<string, unknown>) }
+              : {}
+          const merged = applyDocumentNumberSettingsToMeta(prevMeta, "project", input)
+          const { error } = await supabase.from("profiles").update({ metadata: merged }).eq("id", structureOwnerId)
+          if (error) throw error
+          setProjectNumber(parseDocumentNumberSettings(merged, "project"))
+          notifyProfileMetadataApplied(structureOwnerId, merged)
         } catch (e: unknown) {
           setErr(formatAppError(e))
         } finally {
@@ -248,6 +374,24 @@ export default function BusinessWorkflowPage({ setPage }: Props) {
     },
     [updateDoc],
   )
+
+  function beginEditProjectWorkflow(entryId: string) {
+    const entry = projectLibrary.entries.find((e) => e.id === entryId)
+    if (!entry) return
+    if (!editingProjectWorkflowId) liveDocHoldRef.current = doc
+    setEditingProjectWorkflowId(entryId)
+    setDoc(projectWorkflowEntryToDoc(entry))
+    setHubPanel(null)
+    setSelectedId(null)
+    setSelectedEdgeId(null)
+  }
+
+  function exitProjectWorkflowEdit() {
+    const held = liveDocHoldRef.current
+    liveDocHoldRef.current = null
+    setEditingProjectWorkflowId(null)
+    if (held) setDoc(held)
+  }
 
   const nodes = sortedWorkflowNodes(doc)
   const nodeById = useMemo(() => new Map(doc.nodes.map((n) => [n.id, n])), [doc.nodes])
@@ -625,8 +769,15 @@ export default function BusinessWorkflowPage({ setPage }: Props) {
         <button type="button" onClick={() => setPage("dashboard")} style={secondaryBtn}>
           ← Dashboard
         </button>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: theme.text, flex: 1 }}>My Business Workflow</h1>
-        <WorkflowHubNavButtons hubPanel={hubPanel} onHubPanelChange={setHubPanel} />
+        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: theme.text, flex: 1 }}>
+          {editingProjectWorkflowId ? "Project workflow" : "My Business Workflow"}
+        </h1>
+        <WorkflowHubNavButtons
+          hubPanel={hubPanel}
+          onHubPanelChange={setHubPanel}
+          showDepartmentPanel={projectHubAccess.includeDepartmentSubWorkflows}
+          showProjectsPanel={projectHubAccess.includeProjectWorkflows}
+        />
         <button type="button" onClick={() => setPage("organization-chart")} style={navCrossBtn}>
           Organization chart →
         </button>
@@ -645,17 +796,39 @@ export default function BusinessWorkflowPage({ setPage }: Props) {
         </p>
       ) : null}
 
-      {canEditStructure ? <WorkflowVoiceAttendant onApply={applyLiveWorkflowDoc} /> : null}
+      {editingProjectWorkflowId ? (
+        <p style={{ margin: "0 0 12px", fontSize: 13, color: "#0f766e", fontWeight: 600 }}>
+          Editing a project workflow — your main live chart is unchanged.{" "}
+          <button type="button" onClick={exitProjectWorkflowEdit} style={{ ...secondaryBtn, marginLeft: 8 }}>
+            Back to main workflow
+          </button>
+        </p>
+      ) : null}
+
+      {canEditStructure && !editingProjectWorkflowId ? <WorkflowVoiceAttendant onApply={applyLiveWorkflowDoc} /> : null}
 
       <WorkflowHubPanels
         userId={userId}
-        liveDoc={doc}
+        liveDoc={editingProjectWorkflowId && liveDocHoldRef.current ? liveDocHoldRef.current : doc}
         savedLibrary={savedLibrary}
+        projectLibrary={projectLibrary}
         orgChartRoles={orgChartNodes}
         hubPanel={hubPanel}
         onHubPanelChange={setHubPanel}
-        onApplyLiveDoc={(next) => applyLiveWorkflowDoc(next, "replace")}
+        onApplyLiveDoc={(next) => {
+          if (editingProjectWorkflowId) exitProjectWorkflowEdit()
+          applyLiveWorkflowDoc(next, "replace")
+        }}
         onPersistSavedLibrary={persistSavedLibrary}
+        onPersistProjectLibrary={persistProjectLibrary}
+        onEditProjectWorkflow={beginEditProjectWorkflow}
+        showDepartmentPanel={projectHubAccess.includeDepartmentSubWorkflows}
+        showProjectsPanel={projectHubAccess.includeProjectWorkflows}
+        prefs={hubPrefs}
+        onPersistPrefs={persistHubPrefs}
+        projectNumber={projectNumber}
+        onPersistProjectNumber={persistProjectNumber}
+        canEdit={canEditStructure}
       />
 
       <WorkflowArrowLegend />

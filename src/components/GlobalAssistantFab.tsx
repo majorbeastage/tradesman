@@ -156,7 +156,7 @@ export default function GlobalAssistantFab() {
             aria-label={voiceListening ? "Stop listening" : "Start platform assistant voice"}
             onClick={() => {
               if (!speechSupported) return
-              toggleVoiceListening()
+              void toggleVoiceListening()
             }}
             style={{
               width: isMobile ? 50 : 54,

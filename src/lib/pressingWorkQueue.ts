@@ -8,6 +8,7 @@ import {
   loadDashboardTodosDoc,
   type DashboardTodoItem,
 } from "./dashboardTodos"
+import { loadBusinessProjectsFromMetadata } from "./businessProjects"
 
 export type PressingWorkKind =
   | "critical_customer"
@@ -17,6 +18,7 @@ export type PressingWorkKind =
   | "calendar_upcoming"
   | "neglected"
   | "custom_todo"
+  | "open_project"
 
 export type PressingWorkItem = {
   id: string
@@ -27,6 +29,7 @@ export type PressingWorkItem = {
   dueAt?: string | null
   customerId?: string
   eventId?: string
+  projectId?: string
   assigneeUserId?: string
   customTodoId?: string
 }
@@ -81,11 +84,12 @@ export async function loadPressingWorkQueue(
   const { endIso } = localDayBounds(now)
   const weekEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7).toISOString()
 
-  const [snap, coiItems, todosDoc, upcomingEvents] = await Promise.all([
+  const [snap, coiItems, todosDoc, upcomingEvents, ownerProfile] = await Promise.all([
     loadTodayWorkSnapshot(client, accountOwnerId, { viewerUserId }),
     loadCoiTodoItems(client, accountOwnerId),
     loadDashboardTodosDoc(client, accountOwnerId),
     loadCalendarEventsForViewer(client, viewerUserId, { startIso: now.toISOString(), endIso: weekEnd }, { limit: 40 }),
+    client.from("profiles").select("metadata").eq("id", accountOwnerId).maybeSingle(),
   ])
 
   const items: PressingWorkItem[] = []
@@ -157,6 +161,20 @@ export async function loadPressingWorkQueue(
       urgencyScore: score,
       dueAt: ev.start_at,
       eventId: ev.id,
+    })
+  }
+
+  const projectLib = loadBusinessProjectsFromMetadata(ownerProfile.data?.metadata)
+  for (const p of projectLib.projects.filter((row) => row.status === "active").slice(0, 8)) {
+    const assignedHere = p.stepAssignments.some((a) => a.assignedUserId === viewerUserId)
+    items.push({
+      id: `project-${p.id}`,
+      kind: "open_project",
+      title: p.name,
+      subtitle: assignedHere ? "Open project — a step is assigned to you" : "Open project",
+      urgencyScore: assignedHere ? 70 : 48,
+      projectId: p.id,
+      customerId: p.primaryCustomerId ?? p.customerIds[0],
     })
   }
 

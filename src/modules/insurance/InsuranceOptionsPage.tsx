@@ -5,6 +5,7 @@ import { supabase } from "../../lib/supabase"
 import { theme } from "../../styles/theme"
 import { useIsMobile } from "../../hooks/useIsMobile"
 import type { CustomerReceiptPickerRow } from "../../lib/customReceipt"
+import CustomerSearchPicker from "../../components/CustomerSearchPicker"
 import {
   formatInsuranceMoney,
   formatInsuranceWhen,
@@ -61,7 +62,6 @@ export default function InsuranceOptionsPage() {
   const [insuranceType, setInsuranceType] = useState<InsuranceTypeId | null>(null)
   const [reason, setReason] = useState<InsuranceReasonId | null>(null)
   const [customers, setCustomers] = useState<CustomerReceiptPickerRow[]>([])
-  const [customerSearch, setCustomerSearch] = useState("")
   const [customerId, setCustomerId] = useState<string | null>(null)
   const [events, setEvents] = useState<InsuranceJobEventRow[]>([])
   const [eventId, setEventId] = useState<string | null>(null)
@@ -85,18 +85,6 @@ export default function InsuranceOptionsPage() {
   }, [insuranceType])
 
   const stepIndex = visibleSteps.indexOf(step)
-
-  const filteredCustomers = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase()
-    if (!q) return customers
-    return customers.filter(
-      (c) =>
-        c.display_name.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
-        c.service_address.toLowerCase().includes(q),
-    )
-  }, [customers, customerSearch])
 
   const coverageCards = useMemo(() => {
     if (!reason || !insuranceType) return INSURANCE_COVERAGE_CARDS.slice(0, 3)
@@ -143,7 +131,6 @@ export default function InsuranceOptionsPage() {
     setInsuranceType(null)
     setReason(null)
     setCustomerId(null)
-    setCustomerSearch("")
     setEventId(null)
     setCoiSaved(null)
     setCoiErr("")
@@ -264,28 +251,14 @@ export default function InsuranceOptionsPage() {
             <div style={{ display: "grid", gap: 14 }}>
               <label style={{ display: "grid", gap: 6, fontSize: 13, fontWeight: 600, color: theme.text }}>
                 Customer
-                {customers.length > 10 ? (
-                  <input
-                    value={customerSearch}
-                    onChange={(e) => setCustomerSearch(e.target.value)}
-                    placeholder="Search customers…"
-                    style={inputStyle}
-                  />
-                ) : null}
-                <select
+                <CustomerSearchPicker
+                  label=""
+                  customers={customers}
                   value={customerId ?? ""}
-                  onChange={(e) => setCustomerId(e.target.value || null)}
-                  style={inputStyle}
+                  onChange={(id) => setCustomerId(id || null)}
+                  loading={loadingCustomers}
                   disabled={loadingCustomers}
-                >
-                  <option value="">{loadingCustomers ? "Loading…" : "Select customer"}</option>
-                  {filteredCustomers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.display_name}
-                      {c.phone ? ` · ${c.phone}` : ""}
-                    </option>
-                  ))}
-                </select>
+                />
               </label>
 
               {customerId ? (

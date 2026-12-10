@@ -141,7 +141,33 @@ export const APP_SHELL_STRINGS: Record<"en" | "es", Record<string, string>> = {
     "account.tradesmanEmail.optionBDetail": "",
     "account.tradesmanEmail.custom.needPrimary": "",
     "account.tradesmanEmail.custom.intro":
-      "Enter a domain you own. We build the mail setup on our side. You add the records below at your DNS provider, then we check them. After that, everyone in this organization can pick their own name before @.",
+      "Enter a domain you own, then set it up. We build the mail domain. You add DNS records at your provider. After it checks out, everyone in this organization picks their own name before @.",
+    "account.tradesmanEmail.custom.dnsStepsTitle": "Add records in two steps, then check each one",
+    "account.tradesmanEmail.custom.step1Title": "Step 1 — Prove you own this domain",
+    "account.tradesmanEmail.custom.step1Body":
+      "Add this one TXT row at your DNS provider. Host is _tradesman-verify. Then tap Check step 1.",
+    "account.tradesmanEmail.custom.step2Title": "Step 2 — Send and receive mail",
+    "account.tradesmanEmail.custom.step2Body":
+      "Add every row below (MX, SPF, DKIM). For MX, set Priority to the exact number in the table — often 10. GoDaddy defaults to 1; that is not the same and sending stays Not verified until it matches. If this table still looks short, stay here and refresh — mail rows can take 20 minutes to 1 hour to appear.",
+    "account.tradesmanEmail.custom.badgeVerified": "Verified",
+    "account.tradesmanEmail.custom.badgeNotVerified": "Not verified",
+    "account.tradesmanEmail.custom.checkStep1": "Check step 1",
+    "account.tradesmanEmail.custom.checkStep2": "Check step 2",
+    "account.tradesmanEmail.custom.step1Ok": "Step 1 verified. Add the mail records in Step 2.",
+    "account.tradesmanEmail.custom.step2Ok": "Step 2 verified. Mail is set up on our side.",
+    "account.tradesmanEmail.custom.step2Locked": "Finish Step 1 first, then add these mail records.",
+    "account.tradesmanEmail.custom.dnsStep1":
+      "Go to your DNS domain provider (wherever you bought or manage this domain) and open DNS settings or Manage records.",
+    "account.tradesmanEmail.custom.dnsStep1At":
+      "Go to {host} and open DNS settings or Manage records.",
+    "account.tradesmanEmail.custom.dnsStep2":
+      "Choose Add record. Copy Type, Host / Name, Value, and Priority from every row below. Host is the Name field — use it exactly. @ means the root of your domain. Do not add .yourdomain.com onto the end. For every MX row, set Priority to the exact number in the table (often 10). GoDaddy defaults to 1 — that is not the same, and sending will stay pending until it matches.",
+    "account.tradesmanEmail.custom.dnsStep3":
+      "Add what is listed now. If this table still looks short (only the ownership TXT), stay on this page and refresh. The send and receive rows (MX, SPF, DKIM) are built on our side and can take 20 minutes to 1 hour to show up here the first time.",
+    "account.tradesmanEmail.custom.dnsStep4":
+      "When the table includes MX, SPF, and DKIM — not just the ownership row — add every remaining row at your DNS provider. Do not overwrite other TXT or MX records that use a different host.",
+    "account.tradesmanEmail.custom.dnsStep5":
+      "After those records are saved at your DNS provider, wait 20 minutes to 1 hour for the internet to see them, then tap I've added the records. Leave the rows in place while you wait.",
     "account.tradesmanEmail.custom.memberIntro":
       "Your organization uses {domain}. Type the name you want before @ — this is only for this profile.",
     "account.tradesmanEmail.custom.memberWaiting":
@@ -150,24 +176,28 @@ export const APP_SHELL_STRINGS: Record<"en" | "es", Record<string, string>> = {
       "This address is only for this profile. Other people in the organization choose their own name. It does not change any @tradesman-us.com address.",
     "account.tradesmanEmail.custom.domainLabel": "Your domain",
     "account.tradesmanEmail.custom.register": "Set up this domain",
-    "account.tradesmanEmail.custom.registered": "Add these records at your DNS provider, wait a few minutes, then check DNS.",
-    "account.tradesmanEmail.custom.dnsTitle": "Add these records at your DNS provider",
+    "account.tradesmanEmail.custom.registered": "Two steps: add the ownership TXT and check Step 1, then add the mail rows and check Step 2. MX Priority must match the table.",
+    "account.tradesmanEmail.custom.dnsTitle": "Records to add at your DNS provider",
     "account.tradesmanEmail.custom.dnsTxt": "Add a TXT record at host",
     "account.tradesmanEmail.custom.dnsValue": "Value:",
     "account.tradesmanEmail.custom.dnsGoDaddy":
-      "Open DNS / Manage records → Add record. Copy Type, Host / Name, and Value for every row.",
+      "Open DNS / Manage records → Add record. Copy Type, Host / Name, Value, and Priority for every row. MX Priority must match the number shown — not GoDaddy’s default 1.",
     "account.tradesmanEmail.custom.dnsAtHost":
-      "At {host}: open DNS / Manage records → Add record. Copy Type, Host / Name, and Value for every row.",
+      "At {host}: open DNS / Manage records → Add record. Copy Type, Host / Name, Value, and Priority for every row. MX Priority must match the number shown — not the provider’s default 1.",
     "account.tradesmanEmail.custom.dnsHostFallback": "your DNS provider",
     "account.tradesmanEmail.custom.dnsOverwrite":
       "Do not overwrite other records. If a TXT or MX already exists on a different host, leave it and add a new row. Only change a row when Type and Host already match what is listed.",
     "account.tradesmanEmail.custom.dnsBuilding":
-      "The ownership row is ready. Mail records are still being built on our side — refresh in a minute if you only see one row.",
+      "Only the ownership row is ready. Stay on this page and refresh — MX, SPF, and DKIM can take 20 minutes to 1 hour to appear here the first time.",
     "account.tradesmanEmail.custom.resendFailed":
       "Could not add this domain in Resend yet",
     "account.tradesmanEmail.custom.dnsColTypeHint": "TXT, MX, or CNAME — pick this in the Type menu",
     "account.tradesmanEmail.custom.dnsColHostHint": "Name field. Use exactly this. @ means the root of your domain.",
     "account.tradesmanEmail.custom.dnsColValueHint": "Copy this exactly into Value / Points to / Data",
+    "account.tradesmanEmail.custom.dnsColPriority": "Priority",
+    "account.tradesmanEmail.custom.dnsColPriorityHint":
+      "MX only. Use this exact number. GoDaddy’s default 1 is not the same as 10.",
+    "account.tradesmanEmail.custom.dnsPriorityBlank": "—",
     "account.tradesmanEmail.custom.dnsNoMx":
       "This domain is not receiving mail yet. After you add the MX row, mail to @this-domain will land in Tradesman.",
     "account.tradesmanEmail.custom.dnsHasMx":
@@ -595,7 +625,33 @@ export const APP_SHELL_STRINGS: Record<"en" | "es", Record<string, string>> = {
     "account.tradesmanEmail.optionBDetail": "",
     "account.tradesmanEmail.custom.needPrimary": "",
     "account.tradesmanEmail.custom.intro":
-      "Escriba un dominio que posea. Nosotros armamos el correo. Usted añade los registros abajo en su proveedor DNS y luego los comprobamos. Después, cada persona de la organización elige su propio nombre antes de @.",
+      "Escriba un dominio que posea y configúrelo. Nosotros armamos el correo. Usted añade los registros DNS en su proveedor. Cuando se compruebe, cada persona de la organización elige su nombre antes de @.",
+    "account.tradesmanEmail.custom.dnsStepsTitle": "Añada los registros en dos pasos y compruebe cada uno",
+    "account.tradesmanEmail.custom.step1Title": "Paso 1 — Demuestre que posee este dominio",
+    "account.tradesmanEmail.custom.step1Body":
+      "Añada esta sola fila TXT en su proveedor DNS. Host: _tradesman-verify. Luego pulse Comprobar paso 1.",
+    "account.tradesmanEmail.custom.step2Title": "Paso 2 — Enviar y recibir correo",
+    "account.tradesmanEmail.custom.step2Body":
+      "Añada cada fila de abajo (MX, SPF, DKIM). En MX, ponga la Prioridad exacta de la tabla — a menudo 10. GoDaddy usa 1 por defecto; no es lo mismo y el envío seguirá Sin verificar hasta que coincida. Si la tabla sigue corta, quédese aquí y actualice — las filas de correo pueden tardar de 20 minutos a 1 hora.",
+    "account.tradesmanEmail.custom.badgeVerified": "Verificado",
+    "account.tradesmanEmail.custom.badgeNotVerified": "Sin verificar",
+    "account.tradesmanEmail.custom.checkStep1": "Comprobar paso 1",
+    "account.tradesmanEmail.custom.checkStep2": "Comprobar paso 2",
+    "account.tradesmanEmail.custom.step1Ok": "Paso 1 verificado. Ahora añada los registros de correo del Paso 2.",
+    "account.tradesmanEmail.custom.step2Ok": "Paso 2 verificado. El correo ya está configurado de nuestro lado.",
+    "account.tradesmanEmail.custom.step2Locked": "Termine el Paso 1 primero, luego añada estos registros de correo.",
+    "account.tradesmanEmail.custom.dnsStep1":
+      "Vaya a su proveedor DNS (donde compró o administra este dominio) y abra Ajustes DNS o Administrar registros.",
+    "account.tradesmanEmail.custom.dnsStep1At":
+      "Vaya a {host} y abra Ajustes DNS o Administrar registros.",
+    "account.tradesmanEmail.custom.dnsStep2":
+      "Elija Añadir registro. Copie Tipo, Host / Name, Valor y Prioridad de cada fila. Host es el campo Name — úselo tal cual. @ es la raíz del dominio. No añada .sudominio.com al final. En cada fila MX, ponga la Prioridad exacta de la tabla (a menudo 10). GoDaddy usa 1 por defecto — no es lo mismo, y el envío seguirá pendiente hasta que coincida.",
+    "account.tradesmanEmail.custom.dnsStep3":
+      "Añada lo que aparece ahora. Si la tabla sigue corta (solo el TXT de propiedad), quédese en esta página y actualice. Las filas de envío y recepción (MX, SPF, DKIM) se arman de nuestro lado y pueden tardar de 20 minutos a 1 hora en salir aquí la primera vez.",
+    "account.tradesmanEmail.custom.dnsStep4":
+      "Cuando la tabla incluya MX, SPF y DKIM — no solo la fila de propiedad — añada el resto en su proveedor DNS. No sobrescriba otros TXT o MX que usen otro host.",
+    "account.tradesmanEmail.custom.dnsStep5":
+      "Cuando estén guardados en su proveedor DNS, espere de 20 minutos a 1 hora a que internet los vea y pulse Ya añadí los registros. No borre las filas mientras espera.",
     "account.tradesmanEmail.custom.memberIntro":
       "Su organización usa {domain}. Escriba el nombre que quiere antes de @ — solo para este perfil.",
     "account.tradesmanEmail.custom.memberWaiting":
@@ -604,24 +660,28 @@ export const APP_SHELL_STRINGS: Record<"en" | "es", Record<string, string>> = {
       "Esta dirección es solo para este perfil. Otras personas de la organización eligen su propio nombre. No cambia ninguna dirección @tradesman-us.com.",
     "account.tradesmanEmail.custom.domainLabel": "Su dominio",
     "account.tradesmanEmail.custom.register": "Configurar este dominio",
-    "account.tradesmanEmail.custom.registered": "Añada estos registros en su proveedor DNS, espere unos minutos y compruebe DNS.",
-    "account.tradesmanEmail.custom.dnsTitle": "Añada estos registros en su proveedor DNS",
+    "account.tradesmanEmail.custom.registered": "Dos pasos: añada el TXT de propiedad y compruebe el Paso 1; luego las filas de correo y el Paso 2. La Prioridad MX debe coincidir con la tabla.",
+    "account.tradesmanEmail.custom.dnsTitle": "Registros a añadir en su proveedor DNS",
     "account.tradesmanEmail.custom.dnsTxt": "Añada un registro TXT en el host",
     "account.tradesmanEmail.custom.dnsValue": "Valor:",
     "account.tradesmanEmail.custom.dnsGoDaddy":
-      "Abra DNS / Administrar registros → Añadir registro. Copie Tipo, Host / Name y Valor de cada fila.",
+      "Abra DNS / Administrar registros → Añadir registro. Copie Tipo, Host / Name, Valor y Prioridad de cada fila. La Prioridad MX debe ser el número indicado — no el 1 por defecto de GoDaddy.",
     "account.tradesmanEmail.custom.dnsAtHost":
-      "En {host}: abra DNS / Administrar registros → Añadir registro. Copie Tipo, Host / Name y Valor de cada fila.",
+      "En {host}: abra DNS / Administrar registros → Añadir registro. Copie Tipo, Host / Name, Valor y Prioridad de cada fila. La Prioridad MX debe ser el número indicado — no el 1 por defecto del proveedor.",
     "account.tradesmanEmail.custom.dnsHostFallback": "su proveedor DNS",
     "account.tradesmanEmail.custom.dnsOverwrite":
       "No sobrescriba otros registros. Si ya hay un TXT o MX en otro host, déjelo y añada una fila nueva. Solo cambie una fila si Tipo y Host ya coinciden con lo listado.",
     "account.tradesmanEmail.custom.dnsBuilding":
-      "La fila de propiedad está lista. Los registros de correo se están armando — actualice en un minuto si solo ve una fila.",
+      "Solo está lista la fila de propiedad. Quédese aquí y actualice — MX, SPF y DKIM pueden tardar de 20 minutos a 1 hora en salir la primera vez.",
     "account.tradesmanEmail.custom.resendFailed":
       "Aún no se pudo añadir este dominio en Resend",
     "account.tradesmanEmail.custom.dnsColTypeHint": "TXT, MX o CNAME — elija esto en Tipo",
     "account.tradesmanEmail.custom.dnsColHostHint": "Campo Name. Úselo tal cual. @ es la raíz del dominio.",
     "account.tradesmanEmail.custom.dnsColValueHint": "Cópielo tal cual en Valor / Apunta a / Data",
+    "account.tradesmanEmail.custom.dnsColPriority": "Prioridad",
+    "account.tradesmanEmail.custom.dnsColPriorityHint":
+      "Solo MX. Use este número exacto. El 1 por defecto de GoDaddy no es lo mismo que 10.",
+    "account.tradesmanEmail.custom.dnsPriorityBlank": "—",
     "account.tradesmanEmail.custom.dnsNoMx":
       "Este dominio aún no recibe correo. Al añadir la fila MX, el correo @este-dominio llegará a Tradesman.",
     "account.tradesmanEmail.custom.dnsHasMx":

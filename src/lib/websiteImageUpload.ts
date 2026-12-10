@@ -1,4 +1,4 @@
-/** Client-side resize/compress for Website Builder photo uploads. */
+/** Client-side HEIC conversion + resize for Website Builder photo uploads. */
 
 const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i
 const MAX_EDGE_PX = 1920
@@ -11,6 +11,11 @@ export function isWebsiteImageFile(file: File): boolean {
   if (type === "image/svg+xml") return false
   if (type.startsWith("image/")) return true
   return IMAGE_EXT_RE.test(file.name)
+}
+
+export function isHeicPhotoFile(file: File): boolean {
+  const type = (file.type || "").toLowerCase()
+  return type.includes("heic") || type.includes("heif") || /\.hei[cf]$/i.test(file.name)
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
@@ -55,33 +60,64 @@ function imageSize(img: ImageBitmap | HTMLImageElement): { width: number; height
   return { width: img.width, height: img.height }
 }
 
+function jpegFileFromBlob(blob: Blob, originalName: string): File {
+  const base = originalName.replace(/\.[^.]+$/, "").replace(/[^\w\-]+/g, "_").slice(0, 40) || "photo"
+  return new File([blob], `${base}.jpg`, { type: "image/jpeg", lastModified: Date.now() })
+}
+
+/** iPhone camera photos are HEIC; Chrome/Windows cannot display them until converted. */
+async function convertHeicToJpegFile(file: File): Promise<File> {
+  const { heicTo } = await import("heic-to")
+  const blob = await heicTo({ blob: file, type: "image/jpeg", quality: 0.9 })
+  return jpegFileFromBlob(blob, file.name)
+}
+
+async function fileLooksLikeHeic(file: File): Promise<boolean> {
+  if (isHeicPhotoFile(file)) return true
+  try {
+    const { isHeic } = await import("heic-to")
+    return await isHeic(file)
+  } catch {
+    return false
+  }
+}
+
 /**
- * Decode, downscale, and re-encode as JPEG so phone PNGs / high-res camera shots
- * do not stall the builder or fail storage uploads.
+ * Decode, convert HEIC, downscale, and re-encode as JPEG so iPhone photos
+ * and large camera files work in the builder.
  */
 export async function prepareWebsiteImageFile(file: File): Promise<File> {
-  if (!isWebsiteImageFile(file)) {
-    throw new Error("Choose an image file (JPEG, PNG, or WebP).")
+  if (!isWebsiteImageFile(file) && !isHeicPhotoFile(file)) {
+    throw new Error("Choose an image file (JPEG, PNG, WebP, or HEIC).")
   }
-  const type = (file.type || "").toLowerCase()
-  const name = file.name.toLowerCase()
-  if (type.includes("heic") || type.includes("heif") || /\.hei[cf]$/i.test(name)) {
-    /* Try decode anyway — Safari can often read HEIC. */
+
+  let working = file
+  if (isHeicPhotoFile(file)) {
+    try {
+      working = await convertHeicToJpegFile(file)
+    } catch {
+      throw new Error("Could not read that iPhone photo (.heic). Try again in a moment.")
+    }
   }
 
   let decoded: ImageBitmap | HTMLImageElement
   try {
-    decoded = await decodeImage(file)
+    decoded = await decodeImage(working)
   } catch {
-    if (type.includes("heic") || type.includes("heif") || /\.hei[cf]$/i.test(name)) {
-      throw new Error("This photo format (HEIC) isn’t supported here. Save it as JPEG or PNG and try again.")
+    const type = (file.type || "").toLowerCase()
+    const mightBeHeic =
+      isHeicPhotoFile(file) || !type.startsWith("image/") || type.includes("octet-stream")
+    if (mightBeHeic && (await fileLooksLikeHeic(file))) {
+      working = await convertHeicToJpegFile(file)
+      decoded = await decodeImage(working)
+    } else {
+      throw new Error("Could not read that image. Try a JPEG, PNG, or HEIC.")
     }
-    throw new Error("Could not read that image. Try a JPEG or PNG.")
   }
 
   const { width, height } = imageSize(decoded)
   if (!width || !height) {
-    throw new Error("Could not read that image. Try a JPEG or PNG.")
+    throw new Error("Could not read that image. Try a JPEG, PNG, or HEIC.")
   }
 
   const scale = Math.min(1, MAX_EDGE_PX / Math.max(width, height))
@@ -93,7 +129,7 @@ export async function prepareWebsiteImageFile(file: File): Promise<File> {
   const ctx = canvas.getContext("2d")
   if (!ctx) {
     if ("close" in decoded && typeof decoded.close === "function") decoded.close()
-    if (file.size <= MAX_OUTPUT_BYTES && (type === "image/jpeg" || type === "image/webp")) return file
+    if (working.type === "image/jpeg" && working.size <= MAX_OUTPUT_BYTES) return working
     throw new Error("Could not process that image in this browser.")
   }
   ctx.imageSmoothingEnabled = true
@@ -107,21 +143,20 @@ export async function prepareWebsiteImageFile(file: File): Promise<File> {
     quality = Math.max(JPEG_QUALITY_FLOOR, quality - 0.08)
     blob = await canvasToBlob(canvas, "image/jpeg", quality)
   }
-  const base = file.name.replace(/\.[^.]+$/, "").replace(/[^\w\-]+/g, "_").slice(0, 40) || "photo"
-  return new File([blob], `${base}.jpg`, { type: "image/jpeg", lastModified: Date.now() })
+  return jpegFileFromBlob(blob, file.name)
 }
 
 export function websiteImageUploadErrorMessage(file: File, err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
   const lower = raw.toLowerCase()
-  if (/heic|heif/.test(lower) || /\.hei[cf]$/i.test(file.name) || /heic|heif/.test(file.type)) {
-    return `${file.name}: save as JPEG or PNG and try again.`
+  if (/heic|heif|iphone photo/.test(lower) || isHeicPhotoFile(file)) {
+    return `${file.name}: could not convert that iPhone photo. Try again, or export it as JPEG.`
   }
   if (/payload too large|maximum size|file size|413|too large/.test(lower)) {
     return `${file.name}: photo is too large. Try a smaller JPEG.`
   }
   if (/mime|not allowed|content type/.test(lower)) {
-    return `${file.name}: use JPEG, PNG, or WebP.`
+    return `${file.name}: use JPEG, PNG, WebP, or HEIC.`
   }
   return `${file.name}: ${raw || "upload failed"}`
 }

@@ -21,6 +21,8 @@ export type SavedWorkflowEntry = {
   customerId?: string | null
   customerName?: string | null
   templateId?: string | null
+  /** New department saves only — hangs under the live/main workflow; never rewrites existing entries. */
+  subsidiaryOfMain?: boolean
   nodes: WorkflowNode[]
   edges: WorkflowEdge[]
   created_at: string
@@ -60,6 +62,7 @@ export function parseSavedWorkflowsLibrary(raw: unknown): SavedWorkflowsLibrary 
       customerId: typeof e.customerId === "string" ? e.customerId : null,
       customerName: typeof e.customerName === "string" ? e.customerName : null,
       templateId: typeof e.templateId === "string" ? e.templateId : null,
+      subsidiaryOfMain: e.subsidiaryOfMain === true ? true : undefined,
       nodes: e.nodes as WorkflowNode[],
       edges: e.edges as WorkflowEdge[],
       created_at: typeof e.created_at === "string" ? e.created_at : new Date().toISOString(),
@@ -105,6 +108,7 @@ export function businessWorkflowToEntry(
     customerId?: string | null
     customerName?: string | null
     templateId?: string | null
+    subsidiaryOfMain?: boolean
   },
   existingId?: string,
 ): SavedWorkflowEntry {
@@ -118,6 +122,7 @@ export function businessWorkflowToEntry(
     customerId: meta.customerId ?? null,
     customerName: meta.customerName ?? null,
     templateId: meta.templateId ?? null,
+    subsidiaryOfMain: meta.subsidiaryOfMain === true ? true : undefined,
     nodes: doc.nodes.map((n) => ({ ...n })),
     edges: doc.edges.map((e) => ({ ...e })),
     created_at: now,
@@ -213,6 +218,7 @@ export function mergeEntryIntoSavedWorkflow(
       customerId: target.customerId,
       customerName: target.customerName,
       templateId: target.templateId,
+      subsidiaryOfMain: target.subsidiaryOfMain,
     },
     target.id,
   )

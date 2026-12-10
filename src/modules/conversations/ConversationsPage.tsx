@@ -44,6 +44,7 @@ import { PENDING_AI_CONSUMER_REPLY_KEY, parsePendingAiConsumerReply } from "../.
 import TabNotificationAlertsButton from "../../components/TabNotificationAlertsButton"
 import CustomerCallButton from "../../components/CustomerCallButton"
 import { MessagingComplianceGuardrailsCard } from "../../components/MessagingComplianceGuardrailsCard"
+import CustomerSearchPicker from "../../components/CustomerSearchPicker"
 import { geocodeAddressToLatLng } from "../../lib/jobSiteLocation"
 import {
   clampSmsUserPortion,
@@ -1044,7 +1045,12 @@ function ConversationsPageInner(_props: ConversationsPageProps) {
         }
         const { data: newCustomer, error: custErr } = await supabase
           .from("customers")
-          .insert({ user_id: userId, display_name: addConvoNewName.trim() || null, notes: null })
+          .insert({
+            user_id: userId,
+            display_name: addConvoNewName.trim() || null,
+            notes: null,
+            last_activity_at: new Date().toISOString(),
+          })
           .select("id")
           .single()
         if (custErr) throw custErr
@@ -3309,23 +3315,19 @@ function ConversationsPageInner(_props: ConversationsPageProps) {
                       <input type="checkbox" checked={showArchivedCustomers} onChange={(e) => setShowArchivedCustomers(e.target.checked)} />
                       Include archived customers
                     </label>
-                    <select
-                      value={addConvoExistingId}
-                      onFocus={loadCustomerList}
-                      onChange={(e) => setAddConvoExistingId(e.target.value)}
-                      style={{ ...theme.formInput }}
-                    >
-                      <option value="">— Select customer —</option>
-                      {customerList.map((c: any) => {
-                        const email = c.customer_identifiers?.find((i: any) => i.type === "email")?.value
-                        const phone = c.customer_identifiers?.find((i: any) => i.type === "phone")?.value
-                        return (
-                          <option key={c.id} value={c.id}>
-                            {c.display_name || "Unnamed"}{addConvoChannel === "email" && email ? ` • ${email}` : addConvoChannel === "sms" && phone ? ` • ${phone}` : ""}
-                          </option>
-                        )
+                    <CustomerSearchPicker
+                      customers={customerList.map((c: { id: string; display_name?: string | null; customer_identifiers?: Array<{ type?: string; value?: string | null }> }) => {
+                        const ids = c.customer_identifiers ?? []
+                        return {
+                          id: c.id,
+                          display_name: c.display_name || "Unnamed",
+                          phone: ids.find((i) => i.type === "phone")?.value ?? "",
+                          email: ids.find((i) => i.type === "email")?.value ?? "",
+                        }
                       })}
-                    </select>
+                      value={addConvoExistingId}
+                      onChange={(id) => setAddConvoExistingId(id)}
+                    />
                   </>
                 )}
                 <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", color: theme.text }}>

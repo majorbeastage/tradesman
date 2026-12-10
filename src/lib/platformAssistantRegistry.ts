@@ -26,6 +26,7 @@ export type AdminPanelId =
   | "tickets"
   | "about"
   | "sole"
+  | "v2"
 
 export type PlatformPageIntent = {
   kind: "page"
@@ -69,6 +70,7 @@ export const ADMIN_PANEL_LABELS: Record<AdminPanelId, string> = {
   tickets: "Trouble tickets",
   about: "About us (admin)",
   sole: "SOLE workspace",
+  v2: "V2 Admin Portal",
 }
 
 /** Pages the assistant can open inside the user / office manager app shell. */

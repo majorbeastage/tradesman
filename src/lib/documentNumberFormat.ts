@@ -7,7 +7,7 @@
  * Legacy token formats are still parsed for digit length / prefix when present.
  */
 
-export type DocumentNumberKind = "estimate" | "invoice" | "receipt" | "account" | "work_order" | "inventory"
+export type DocumentNumberKind = "estimate" | "invoice" | "receipt" | "account" | "work_order" | "inventory" | "project"
 
 export type DocumentNumberDigitCount = 3 | 4 | 5 | 6
 
@@ -87,6 +87,15 @@ const KIND_DEFAULTS: Record<DocumentNumberKind, KindDefaults> = {
     digitsKey: "inventory_number_digits",
     seqKey: "inventory_number_next",
     enabledKey: "inventory_number_enabled",
+  },
+  project: {
+    prefix: "PRJ",
+    digits: 4,
+    formatKey: "project_number_format",
+    prefixKey: "project_number_prefix",
+    digitsKey: "project_number_digits",
+    seqKey: "project_number_next",
+    enabledKey: "project_number_enabled",
   },
 }
 

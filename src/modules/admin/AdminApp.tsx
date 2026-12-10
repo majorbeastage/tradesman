@@ -28,6 +28,7 @@ import AdminGoogleReserveSection from "./AdminGoogleReserveSection"
 import AdminVoicePromptStudioSection from "./AdminVoicePromptStudioSection"
 import AdminConferenceSection from "./AdminConferenceSection"
 import AdminSoleWorkspaceSection from "./AdminSoleWorkspaceSection"
+import AdminV2Portal from "./AdminV2Portal"
 import type { PortalConfig, PortalCustomItem, PageControl, PortalSettingItem, CustomActionButton } from "../../types/portal-builder"
 import {
   TAB_ID_LABELS,
@@ -566,7 +567,7 @@ function AdminAppInner() {
   /** When false, control items with hideFromAdmin are omitted from this list (toggle to edit them). */
   const [showPortalItemsHiddenFromAdmin, setShowPortalItemsHiddenFromAdmin] = useState(false)
   const [adminPanel, setAdminPanel] = useState<
-    "ops" | "traffic" | "campaigns" | "google_reserve" | "voice_studio" | "conference" | "signup" | "communications" | "users" | "billing" | "portal" | "tickets" | "about" | "sole"
+    "ops" | "traffic" | "campaigns" | "google_reserve" | "voice_studio" | "conference" | "signup" | "communications" | "users" | "billing" | "portal" | "tickets" | "about" | "sole" | "v2"
   >("ops")
   const [billingProblemCount, setBillingProblemCount] = useState(0)
 
@@ -591,7 +592,8 @@ function AdminAppInner() {
         pending === "portal" ||
         pending === "tickets" ||
         pending === "about" ||
-        pending === "sole"
+        pending === "sole" ||
+        pending === "v2"
       ) {
         setAdminPanel(pending)
         sessionStorage.removeItem(ASSISTANT_ADMIN_PANEL_STORAGE_KEY)
@@ -1185,6 +1187,23 @@ function AdminAppInner() {
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
           <button
             type="button"
+            onClick={() => setAdminPanel("v2")}
+            style={{
+              padding: "8px 12px",
+              borderRadius: 6,
+              border: `1px solid rgba(255,255,255,0.35)`,
+              background: adminPanel === "v2" ? "rgba(249,115,22,0.45)" : "rgba(0,0,0,0.2)",
+              color: "white",
+              fontSize: 13,
+              cursor: "pointer",
+              fontWeight: adminPanel === "v2" ? 600 : 400,
+              textAlign: "left",
+            }}
+          >
+            V2 Admin Portal
+          </button>
+          <button
+            type="button"
             onClick={() => setAdminPanel("sole")}
             style={{
               padding: "8px 12px",
@@ -1638,7 +1657,14 @@ function AdminAppInner() {
             </button>
           </div>
         ) : null}
-        {adminPanel === "sole" ? (
+        {adminPanel === "v2" ? (
+          <AdminV2Portal
+            onUserPortalConfigUpdated={(userId, portalConfig) => {
+              setProfiles((prev) => prev.map((p) => (p.id === userId ? { ...p, portal_config: portalConfig } : p)))
+              if (selectedId === userId) setConfig(portalConfig)
+            }}
+          />
+        ) : adminPanel === "sole" ? (
           <AdminSoleWorkspaceSection />
         ) : adminPanel === "ops" ? (
           <AdminOpsInboxSection onOpenTickets={() => setAdminPanel("tickets")} onOpenUsers={() => setAdminPanel("users")} />

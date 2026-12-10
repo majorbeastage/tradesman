@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { useAuth } from "../../contexts/AuthContext"
+import { isAdminPortalRole } from "../../lib/profileRoles"
+import { resolveAccountStructureOwnerId } from "../../lib/accountStructureOwner"
 import { useScopedUserId } from "../../contexts/OfficeManagerScopeContext"
 import { supabase } from "../../lib/supabase"
 import { theme } from "../../styles/theme"
@@ -11,6 +13,7 @@ import {
   computeScoresFromGrades,
   createCampaignSnapshot,
   detectProfileChanges,
+  GROWTH_METADATA_KEY,
   loadGrowthDocFromProfileMetadata,
   mergeGrowthModuleMetadata,
   mergeProfileChanges,
@@ -43,6 +46,7 @@ import { HostedWebsiteGrowthPanel } from "../../components/HostedWebsiteGrowthPa
 import GrowthSoleAppletPanel from "../../components/GrowthSoleAppletPanel"
 import {
   emptyHostedWebsiteDoc,
+  HOSTED_WEBSITE_META_KEY,
   mergeHostedWebsiteMetadata,
   parseHostedWebsiteDoc,
   resolveTradesmanPublicSiteUrl,
@@ -65,10 +69,32 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "changes", label: "Change log" },
 ]
 
+const ORG_GROWTH_KEYS = [GROWTH_METADATA_KEY, HOSTED_WEBSITE_META_KEY, "sole_applet"] as const
+
+function copyMissingOrgGrowth(ownerMeta: unknown, callerMeta: unknown): Record<string, unknown> | null {
+  if (!callerMeta || typeof callerMeta !== "object" || Array.isArray(callerMeta)) return null
+  const owner =
+    ownerMeta && typeof ownerMeta === "object" && !Array.isArray(ownerMeta)
+      ? { ...(ownerMeta as Record<string, unknown>) }
+      : {}
+  const caller = callerMeta as Record<string, unknown>
+  let changed = false
+  for (const key of ORG_GROWTH_KEYS) {
+    if (owner[key] == null && caller[key] != null) {
+      owner[key] = caller[key]
+      changed = true
+    }
+  }
+  return changed ? owner : null
+}
+
 export default function GrowthPage({ setPage }: Props) {
-  const { user } = useAuth()
+  const { user, role } = useAuth()
   const portalTheme = usePortalTheme()
-  const userId = useScopedUserId() ?? user?.id ?? null
+  const authUserId = user?.id ?? null
+  const scopedId = useScopedUserId() ?? authUserId
+  const [userId, setUserId] = useState<string | null>(null)
+  const sharedOrganization = Boolean(isAdminPortalRole(role) && authUserId && scopedId === authUserId && userId)
   const [doc, setDoc] = useState<GrowthModuleDoc>(() => loadGrowthDocFromProfileMetadata(null))
   const [leadCaptureSlug, setLeadCaptureSlug] = useState("")
   const [section, setSection] = useState<SectionId>("sole")
@@ -94,42 +120,77 @@ export default function GrowthPage({ setPage }: Props) {
     typeof window !== "undefined" ? `${window.location.origin}/cta/${encodeURIComponent(ctaSlug)}` : `/cta/${ctaSlug}`
 
   useEffect(() => {
-    if (!supabase || !userId) {
-      setLoading(false)
+    if (!supabase || !scopedId || !authUserId) {
+      setUserId(scopedId)
+      return
+    }
+    if (scopedId !== authUserId || !isAdminPortalRole(role)) {
+      setUserId(scopedId)
       return
     }
     let cancelled = false
-    void supabase
+    void resolveAccountStructureOwnerId(supabase, authUserId)
+      .then((id) => {
+        if (!cancelled) setUserId(id)
+      })
+      .catch(() => {
+        if (!cancelled) setUserId(scopedId)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [scopedId, authUserId, role])
+
+  useEffect(() => {
+    if (!supabase || !userId) {
+      if (!authUserId) setLoading(false)
+      return
+    }
+    const client = supabase
+    let cancelled = false
+    void client
       .from("profiles")
       .select("metadata, embed_lead_slug, website_url")
       .eq("id", userId)
       .maybeSingle()
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (cancelled) return
-        if (error) setErr(error.message)
-        else {
-          const loaded = loadGrowthDocFromProfileMetadata(data?.metadata)
-          if (typeof data?.website_url === "string" && data.website_url.trim() && !loaded.websiteUrl) {
-            loaded.websiteUrl = data.website_url.trim()
+        if (error) {
+          setErr(error.message)
+          setLoading(false)
+          return
+        }
+        let metadata = data?.metadata
+        if (authUserId && userId !== authUserId) {
+          const mine = await client.from("profiles").select("metadata").eq("id", authUserId).maybeSingle()
+          const copied = copyMissingOrgGrowth(metadata, mine.data?.metadata)
+          if (copied) {
+            const saved = await client.from("profiles").update({ metadata: copied }).eq("id", userId)
+            if (!saved.error) metadata = copied
           }
-          const social = readSocialPresenceFromMetadata(data?.metadata)
-          loaded.presencePages = {
-            ...(loaded.presencePages ?? {}),
-            facebook: loaded.presencePages?.facebook || social.facebook || undefined,
-            instagram: loaded.presencePages?.instagram || social.instagram || undefined,
-          }
-          setDoc(loaded)
-          setHostedWebsite(parseHostedWebsiteDoc(data?.metadata))
-          if (typeof data?.embed_lead_slug === "string" && data.embed_lead_slug.trim()) {
-            setLeadCaptureSlug(data.embed_lead_slug.trim())
-          }
+        }
+        if (cancelled) return
+        const loaded = loadGrowthDocFromProfileMetadata(metadata)
+        if (typeof data?.website_url === "string" && data.website_url.trim() && !loaded.websiteUrl) {
+          loaded.websiteUrl = data.website_url.trim()
+        }
+        const social = readSocialPresenceFromMetadata(metadata)
+        loaded.presencePages = {
+          ...(loaded.presencePages ?? {}),
+          facebook: loaded.presencePages?.facebook || social.facebook || undefined,
+          instagram: loaded.presencePages?.instagram || social.instagram || undefined,
+        }
+        setDoc(loaded)
+        setHostedWebsite(parseHostedWebsiteDoc(metadata))
+        if (typeof data?.embed_lead_slug === "string" && data.embed_lead_slug.trim()) {
+          setLeadCaptureSlug(data.embed_lead_slug.trim())
         }
         setLoading(false)
       })
     return () => {
       cancelled = true
     }
-  }, [userId])
+  }, [userId, authUserId])
 
   const loadAdminCampaignRequests = useCallback(async () => {
     if (!supabase || !userId) {
@@ -331,6 +392,9 @@ export default function GrowthPage({ setPage }: Props) {
         <p style={{ margin: "8px 0 0", fontSize: 14, color: portalTheme.text, opacity: 0.75, maxWidth: 720 }}>
           Growth is the SOLE Client applet for this shop. Connect profiles here. SOLE Admin holds SOLE’s own accounts
           on those websites.
+          {sharedOrganization
+            ? " This workspace belongs to the Tradesman organization. joe@tradesman-us.com and justin@tradesman-us.com open the same Growth tab and the same SOLE shop."
+            : ""}
         </p>
         {saving ? <div style={{ marginTop: 8, fontSize: 12, color: "#64748b" }}>Saving…</div> : null}
         {err ? <div style={{ marginTop: 8, fontSize: 12, color: "#b91c1c" }}>{err}</div> : null}
@@ -344,7 +408,7 @@ export default function GrowthPage({ setPage }: Props) {
         ))}
       </div>
 
-      {section === "sole" ? <GrowthSoleAppletPanel /> : null}
+      {section === "sole" ? <GrowthSoleAppletPanel profileId={userId} /> : null}
 
       {section === "overview" ? (
         <OverviewSection

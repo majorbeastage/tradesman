@@ -13,6 +13,7 @@ import {
 } from "../lib/dashboardTodos"
 import type { PressingWorkItem } from "../lib/pressingWorkQueue"
 import { openDashboardCalendarEvent } from "../lib/dashboardTodoUi"
+import { navigateToCustomersProjects } from "../lib/projectNavigation"
 
 type Props = {
   accountOwnerId: string
@@ -117,7 +118,7 @@ export default function DashboardTodoManageBlock({
         ) : (
           <ul style={listStyle}>
             {pressingSlice.map((item) => {
-              const clickable = Boolean(item.eventId && setPage)
+              const clickable = Boolean((item.eventId || item.projectId) && setPage)
               const hot = item.kind === "critical_customer" || item.urgencyScore >= 90
               const inner = (
                 <>
@@ -130,7 +131,14 @@ export default function DashboardTodoManageBlock({
                   {clickable ? (
                     <button
                       type="button"
-                      onClick={() => openCalendarEvent(item.eventId!)}
+                      onClick={() => {
+                        if (item.projectId && setPage) {
+                          onClose?.()
+                          navigateToCustomersProjects(setPage, item.projectId)
+                          return
+                        }
+                        openCalendarEvent(item.eventId!)
+                      }}
                       style={clickableRowBtnStyle}
                     >
                       {inner}

@@ -250,19 +250,52 @@ function mapResendRecords(domain: string, records: ResendDnsRecord[] | undefined
   return out
 }
 
-function tradesmanVerifyRecord(_domain: string, token: string): PlatformEmailDnsRecord {
+function tradesmanVerifyRecord(_domain: string, token: string, verified?: boolean): PlatformEmailDnsRecord {
   return {
     purpose: "Prove you own the domain",
     host: `_tradesman-verify`,
     type: "TXT",
     value: token,
     priority: null,
-    status: null,
+    status: verified ? "verified" : "pending",
   }
 }
 
 function mailRecordsReady(records: PlatformEmailDnsRecord[]): boolean {
   return records.some((r) => String(r.type || "").toUpperCase() === "MX")
+}
+
+function isOwnershipRecord(row: PlatformEmailDnsRecord): boolean {
+  return row.host === "_tradesman-verify" || String(row.purpose ?? "").toLowerCase().includes("prove you own")
+}
+
+function isOptionalMailRecord(row: PlatformEmailDnsRecord): boolean {
+  const purpose = String(row.purpose ?? "").toLowerCase()
+  return purpose.includes("optional") || purpose.includes("tracking")
+}
+
+function requiredMailRecords(records: PlatformEmailDnsRecord[]): PlatformEmailDnsRecord[] {
+  return records.filter((row) => !isOwnershipRecord(row) && !isOptionalMailRecord(row))
+}
+
+function recordStatusVerified(row: PlatformEmailDnsRecord): boolean {
+  return String(row.status ?? "").toLowerCase() === "verified"
+}
+
+function mailRecordsVerified(records: PlatformEmailDnsRecord[]): boolean {
+  const required = requiredMailRecords(records)
+  if (!required.some((row) => String(row.type || "").toUpperCase() === "MX")) return false
+  return required.length > 0 && required.every(recordStatusVerified)
+}
+
+async function refreshResendRecords(domain: string, resendId: string | null): Promise<PlatformEmailDnsRecord[]> {
+  if (resendId) {
+    const fresh = await getResendDomainById(resendId)
+    if (fresh?.records?.length) return mapResendRecords(domain, fresh.records)
+  }
+  const byName = await getResendDomainByName(domain)
+  if (byName?.records?.length) return mapResendRecords(domain, byName.records)
+  return []
 }
 
 async function dnsGuidance(domain: string, records: PlatformEmailDnsRecord[]) {
@@ -524,16 +557,19 @@ export async function handlePlatformEmailDomainStatus(req: VercelRequest, res: V
   let dnsRecords: PlatformEmailDnsRecord[] = []
   let mxPresent = false
   let resendError: string | null = null
+  let ownershipVerified = false
+  let mailVerified = false
   if (latest?.domain && canManageDns) {
     mxPresent = await domainHasMx(latest.domain)
-    if (latest.verification_token) {
-      dnsRecords.push(tradesmanVerifyRecord(latest.domain, latest.verification_token))
+    const token = String(latest.verification_token ?? "").trim()
+    ownershipVerified = token ? await domainTxtVerified(latest.domain, token) : false
+    if (token) {
+      dnsRecords.push(tradesmanVerifyRecord(latest.domain, token, ownershipVerified))
     }
     const resendId = typeof latest.resend_domain_id === "string" ? latest.resend_domain_id.trim() : ""
     let resendRecords: PlatformEmailDnsRecord[] = []
     if (resendId) {
-      const resendDomain = await getResendDomainById(resendId)
-      resendRecords = mapResendRecords(latest.domain, resendDomain?.records)
+      resendRecords = await refreshResendRecords(latest.domain, resendId)
     }
     if (!mailRecordsReady(resendRecords)) {
       const ensured = await ensureResendReceivingDomain(latest.domain)
@@ -541,6 +577,7 @@ export async function handlePlatformEmailDomainStatus(req: VercelRequest, res: V
       if (ensured.records.length) resendRecords = ensured.records
       resendError = ensured.error
     }
+    mailVerified = mailRecordsVerified(resendRecords)
     dnsRecords = dnsRecords.concat(resendRecords)
   }
 
@@ -569,6 +606,8 @@ export async function handlePlatformEmailDomainStatus(req: VercelRequest, res: V
     dnsRecords,
     mxPresent,
     resendError,
+    ownershipVerified,
+    mailVerified,
     ...(latest?.domain && canManageDns
       ? await dnsGuidance(latest.domain, dnsRecords)
       : { dnsHostLabel: null, mailRecordsReady: mailRecordsReady(dnsRecords) }),
@@ -694,6 +733,8 @@ export async function handlePlatformEmailDomainRegister(req: VercelRequest, res:
     resendError: resend.error,
     dnsRecords,
     mxPresent,
+    ownershipVerified: false,
+    mailVerified: mailRecordsVerified(resend.records),
     ...(await dnsGuidance(domain, dnsRecords)),
   })
 }
@@ -758,26 +799,68 @@ export async function handlePlatformEmailDomainVerify(req: VercelRequest, res: V
   }
 
   const alreadyVerified = row.status === "verified"
-  if (!alreadyVerified) {
-    const verified = await domainTxtVerified(domain, token)
-    if (!verified) {
-      res.status(400).json({
-        error: "Those DNS records are not visible yet. Add every row at your DNS provider, wait a few minutes, and check again.",
-        hint: `The ownership TXT is at host _tradesman-verify with value: ${token}`,
-        txt_host: `_tradesman-verify`,
-        txt_value: token,
-      })
-      return
-    }
+  const stepRaw = body.step
+  const step = stepRaw === 1 || stepRaw === "1" ? 1 : stepRaw === 2 || stepRaw === "2" ? 2 : 0
+
+  const ownershipVerified = alreadyVerified || (await domainTxtVerified(domain, token))
+  if (!ownershipVerified && step !== 2) {
+    res.status(400).json({
+      error: "Step 1 is not visible yet. Add the ownership TXT at host _tradesman-verify, wait a few minutes, and check again.",
+      hint: `The ownership TXT is at host _tradesman-verify with value: ${token}`,
+      txt_host: `_tradesman-verify`,
+      txt_value: token,
+      ownershipVerified: false,
+      mailVerified: false,
+    })
+    return
+  }
+  if (!ownershipVerified && step === 2) {
+    res.status(400).json({
+      error: "Finish Step 1 first — add the ownership TXT and check it before the mail records.",
+      ownershipVerified: false,
+      mailVerified: false,
+    })
+    return
   }
 
   const resend = await ensureResendReceivingDomain(domain)
   if (resend.id) {
     await persistResendDomainId(service, orgOwnerId, domain, resend.id)
-    await resendFetch(`/domains/${resend.id}/verify`, { method: "POST" })
+    if (step !== 1) {
+      await resendFetch(`/domains/${resend.id}/verify`, { method: "POST" })
+    }
+  }
+  const mailRecords = step === 1 ? resend.records : await refreshResendRecords(domain, resend.id)
+  const mailReady = mailRecordsReady(mailRecords)
+  const mailVerified = mailRecordsVerified(mailRecords)
+  const dnsRecords: PlatformEmailDnsRecord[] = [tradesmanVerifyRecord(domain, token, true), ...mailRecords]
+
+  if (step === 2 && !mailReady) {
+    res.status(400).json({
+      error: "Step 2 rows are still being built. Stay on this page, refresh, then add the MX, SPF, and DKIM rows when they appear.",
+      ownershipVerified: true,
+      mailVerified: false,
+      dnsRecords,
+      ...(await dnsGuidance(domain, dnsRecords)),
+    })
+    return
   }
 
-  if (!alreadyVerified) {
+  if (step !== 1 && !mailVerified) {
+    res.status(400).json({
+      error:
+        "Step 2 is not verified yet. Add every mail row exactly as listed — MX Priority must match the number (often 10, not 1). Wait a few minutes and check again.",
+      ownershipVerified: true,
+      mailVerified: false,
+      dnsRecords,
+      mxPresent: await domainHasMx(domain),
+      ...(await dnsGuidance(domain, dnsRecords)),
+    })
+    return
+  }
+
+  const markFullyVerified = ownershipVerified && mailVerified && !alreadyVerified
+  if (markFullyVerified) {
     const { error: markErr } = await service
       .from("platform_custom_email_domains")
       .update({
@@ -792,16 +875,16 @@ export async function handlePlatformEmailDomainVerify(req: VercelRequest, res: V
     }
   }
 
-  const dnsRecords: PlatformEmailDnsRecord[] = [tradesmanVerifyRecord(domain, token), ...resend.records]
-
   res.status(200).json({
     ok: true,
-    verified: true,
+    verified: markFullyVerified || alreadyVerified,
     alreadyVerified,
     domain,
-    status: "verified",
+    status: markFullyVerified || alreadyVerified ? "verified" : "pending",
     resendDomainId: resend.id,
     resendError: resend.error,
+    ownershipVerified: true,
+    mailVerified,
     dnsRecords,
     mxPresent: await domainHasMx(domain),
     ...(await dnsGuidance(domain, dnsRecords)),

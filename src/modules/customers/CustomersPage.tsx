@@ -22,6 +22,8 @@ import { loadOwnedCustomerRows, pageOwnerScopedCustomerIds } from "../../lib/loa
 import { platformToolsJsonBody } from "../../lib/platformToolsJsonBody"
 import CustomerNotesPanel from "../../components/CustomerNotesPanel"
 import ShareContactModal from "../../components/ShareContactModal"
+import CustomerProjectActionButtons from "../../components/CustomerProjectActionButtons"
+import AddCorrespondenceToProjectControl from "../../components/AddCorrespondenceToProjectControl"
 import { loadOrganizationPeers, type OrganizationPeer } from "../../lib/organizationPeers"
 import CustomerCallButton from "../../components/CustomerCallButton"
 
@@ -2700,6 +2702,13 @@ export default function CustomersPage({ setPage }: { setPage?: (page: string) =>
                                   >
                                     Share contact
                                   </button>
+                                  <CustomerProjectActionButtons
+                                    userId={userId}
+                                    customerId={c.id}
+                                    customerName={c.display_name?.trim() || "Customer"}
+                                    setPage={setPage}
+                                    buttonStyle={customerQuickActionSmall}
+                                  />
                                 </div>
                               </div>
                             </div>
@@ -3432,6 +3441,20 @@ export default function CustomersPage({ setPage }: { setPage?: (page: string) =>
                                                             compact
                                                           />
                                                         ) : null}
+                                                        {chan === "email" || chan === "sms" ? (
+                                                          <AddCorrespondenceToProjectControl
+                                                            userId={userId}
+                                                            customerId={selectedCustomer?.id ?? null}
+                                                            customerName={c.display_name?.trim() || "Customer"}
+                                                            communicationEventId={item.kind === "ev" ? item.payload?.id ?? null : null}
+                                                            messageId={item.kind === "msg" ? item.payload?.id ?? null : null}
+                                                            subjectHint={
+                                                              item.kind === "ev"
+                                                                ? String(item.payload?.subject ?? item.payload?.body ?? "").slice(0, 80)
+                                                                : String(item.payload?.content ?? "").slice(0, 80)
+                                                            }
+                                                          />
+                                                        ) : null}
                                                       </div>
                                                     )})}
                                                   </div>
@@ -3698,9 +3721,18 @@ export default function CustomersPage({ setPage }: { setPage?: (page: string) =>
                                                 {open ? (
                                                   <div style={{ marginTop: 10 }}>
                                                     {item.kind === "msg" ? (
+                                                      <>
                                                       <p style={{ margin: 0, fontSize: 13, color: "#0f172a", whiteSpace: "pre-wrap" }}>
                                                         {item.payload?.content ?? "—"}
                                                       </p>
+                                                      <AddCorrespondenceToProjectControl
+                                                        userId={userId}
+                                                        customerId={selectedCustomer?.id ?? null}
+                                                        customerName={selectedCustomer?.display_name?.trim() || "Customer"}
+                                                        messageId={item.payload?.id ?? null}
+                                                        subjectHint={String(item.payload?.content ?? "").slice(0, 80)}
+                                                      />
+                                                      </>
                                                     ) : isVm && ev ? (
                                                       <>
                                                         <VoicemailRecordingBlock recordingUrl={recordingUrl ?? ev?.recording_url} />
@@ -3737,6 +3769,13 @@ export default function CustomersPage({ setPage }: { setPage?: (page: string) =>
                                                           userId={userId}
                                                           customerId={selectedCustomer?.id ?? ev?.customer_id ?? null}
                                                           compact
+                                                        />
+                                                        <AddCorrespondenceToProjectControl
+                                                          userId={userId}
+                                                          customerId={selectedCustomer?.id ?? ev?.customer_id ?? null}
+                                                          customerName={selectedCustomer?.display_name?.trim() || "Customer"}
+                                                          communicationEventId={ev.id}
+                                                          subjectHint={String(ev.subject ?? ev.body ?? "").slice(0, 80)}
                                                         />
                                                         {(() => {
                                                           const metaFrom =

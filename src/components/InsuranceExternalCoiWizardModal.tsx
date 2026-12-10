@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "r
 import { supabase } from "../lib/supabase"
 import { theme } from "../styles/theme"
 import type { CustomerReceiptPickerRow } from "../lib/customReceipt"
+import CustomerSearchPicker from "./CustomerSearchPicker"
 import {
   formatInsuranceWhen,
   loadInsuranceCustomers,
@@ -61,7 +62,6 @@ export default function InsuranceExternalCoiWizardModal({
   const [step, setStep] = useState<Step>("scope")
   const [scope, setScope] = useState<ExternalCoiScope | null>(null)
   const [customers, setCustomers] = useState<CustomerReceiptPickerRow[]>([])
-  const [customerSearch, setCustomerSearch] = useState("")
   const [customerId, setCustomerId] = useState<string | null>(initialCustomerId ?? null)
   const [events, setEvents] = useState<InsuranceJobEventRow[]>([])
   const [eventId, setEventId] = useState<string | null>(initialEventId ?? null)
@@ -74,17 +74,6 @@ export default function InsuranceExternalCoiWizardModal({
   const [policyPreview, setPolicyPreview] = useState<string | null>(null)
 
   const selectedEvent = useMemo(() => events.find((e) => e.id === eventId) ?? null, [events, eventId])
-
-  const filteredCustomers = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase()
-    if (!q) return customers
-    return customers.filter(
-      (c) =>
-        c.display_name.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q),
-    )
-  }, [customers, customerSearch])
 
   useEffect(() => {
     if (!open) return
@@ -228,22 +217,14 @@ export default function InsuranceExternalCoiWizardModal({
           <div style={{ display: "grid", gap: 12 }}>
             <label style={{ display: "grid", gap: 6, fontSize: 13, fontWeight: 600 }}>
               Customer
-              {customers.length > 10 ? (
-                <input value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} placeholder="Search…" style={inputStyle} />
-              ) : null}
-              <select
+              <CustomerSearchPicker
+                label=""
+                customers={customers}
                 value={customerId ?? ""}
-                onChange={(e) => setCustomerId(e.target.value || null)}
-                style={inputStyle}
+                onChange={(id) => setCustomerId(id || null)}
+                loading={loadingCustomers}
                 disabled={loadingCustomers}
-              >
-                <option value="">{loadingCustomers ? "Loading…" : "Select customer"}</option>
-                {filteredCustomers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.display_name}
-                  </option>
-                ))}
-              </select>
+              />
             </label>
             {scope === "job" && customerId ? (
               <label style={{ display: "grid", gap: 6, fontSize: 13, fontWeight: 600 }}>

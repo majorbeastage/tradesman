@@ -1,3 +1,16 @@
+/* White / light buttons anywhere in the portal (modals included) keep dark text. */
+.portal-charcoal button[style*="background: #fff"],
+.portal-charcoal button[style*="background:#fff"],
+.portal-charcoal button[style*="background: #ffffff"],
+.portal-charcoal button[style*="background:#ffffff"],
+.portal-charcoal button[style*="background: white"],
+.portal-charcoal button[style*="background: rgb(255, 255, 255)"],
+.portal-charcoal button[style*="background: rgb(255,255,255)"],
+.portal-charcoal button[style*="background: #f8fafc"],
+.portal-charcoal button[style*="background: #fff7ed"] {
+  color: var(--scheme-on-light-surface, #111827);
+}
+
 /**
  * Platform-wide intelligent contrast for app schemes.
  * Requires: .portal-charcoal[data-scheme-tone="dark"|"light"] + main.scheme-main-content
@@ -122,6 +135,8 @@
 .portal-charcoal[data-scheme-tone="dark"] main.scheme-main-content button[style*="background: #fff"],
 .portal-charcoal[data-scheme-tone="dark"] main.scheme-main-content button[style*="background:#fff"],
 .portal-charcoal[data-scheme-tone="dark"] main.scheme-main-content button[style*="background: white"],
+.portal-charcoal[data-scheme-tone="dark"] main.scheme-main-content button[style*="background: rgb(255, 255, 255)"],
+.portal-charcoal[data-scheme-tone="dark"] main.scheme-main-content button[style*="background: rgb(255,255,255)"],
 .portal-charcoal[data-scheme-tone="dark"] main.scheme-main-content button[style*="background: #fafafa"],
 .portal-charcoal[data-scheme-tone="dark"] main.scheme-main-content button[style*="background:#fafafa"],
 .portal-charcoal[data-scheme-tone="dark"] main.scheme-main-content button[style*="background: #f8fafc"],
@@ -145,7 +160,7 @@
 }
 
 /* Secondary buttons without explicit light bg → dark surface + light text */
-.portal-charcoal[data-scheme-tone="dark"] main.scheme-main-content button:not([style*="background: #fff"]):not([style*="background:#fff"]):not([style*="background: white"]):not([style*="background: #F97316"]):not([style*="background:#F97316"]):not([style*="background: #f97316"]):not([style*="background: var(--scheme-primary"]) {
+.portal-charcoal[data-scheme-tone="dark"] main.scheme-main-content button:not([style*="background: #fff"]):not([style*="background:#fff"]):not([style*="background: white"]):not([style*="background: rgb(255, 255, 255)"]):not([style*="background: rgb(255,255,255)"]):not([style*="background: #F97316"]):not([style*="background:#F97316"]):not([style*="background: #f97316"]):not([style*="background: var(--scheme-primary"]) {
   background: rgba(30, 41, 59, 0.85) !important;
   color: var(--scheme-main-text, #e2e8f0) !important;
   border-color: var(--scheme-border, rgba(148, 163, 184, 0.3)) !important;

@@ -13,6 +13,7 @@ import {
 } from "../../lib/emailSignature"
 import { useEmailComposeSignature } from "../../hooks/useEmailComposeSignature"
 import { formatAppError } from "../../lib/formatAppError"
+import CustomerSearchPicker from "../../components/CustomerSearchPicker"
 import { sandboxTrainingAlert, useSandboxTrainingMode } from "../../lib/sandboxTrainingUi"
 import { uploadFilesForOutbound } from "../../lib/uploadCommAttachment"
 import { queueCustomerFocus } from "../../lib/customerNavigation"
@@ -635,28 +636,29 @@ function CustomersEmailInboxPageInner({ setPage }: Props) {
       {showCompose ? (
         <div style={{ marginBottom: 16 }}>
           <div style={panelStyle}>
-            <label style={fieldLabelStyle}>
-              Link to customer (optional)
-              <select
+            <div style={{ ...fieldLabelStyle, display: "grid", gap: 6 }}>
+              <span>Link to customer (optional)</span>
+              <CustomerSearchPicker
+                label=""
+                customers={customerList.map((c) => {
+                  const ids = c.customer_identifiers ?? []
+                  return {
+                    id: c.id,
+                    display_name: c.display_name?.trim() || c.id.slice(0, 8),
+                    phone: ids.find((i) => i.type === "phone" && i.value?.trim())?.value?.trim() ?? "",
+                    email: ids.find((i) => i.type === "email" && i.value?.trim())?.value?.trim() ?? "",
+                  }
+                })}
                 value={composeCustomerId}
-                onChange={(e) => {
-                  const id = e.target.value
+                onChange={(id, row) => {
                   setComposeCustomerId(id)
-                  const row = customerList.find((c) => c.id === id)
-                  const em =
-                    row?.customer_identifiers?.find((i) => i.type === "email" && i.value?.trim())?.value?.trim() ?? ""
+                  const em = row?.email?.trim() ?? ""
                   if (em) setComposeTo(em)
                 }}
-                style={theme.formInput}
-              >
-                <option value="">— New / external address —</option>
-                {customerList.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.display_name?.trim() || c.id.slice(0, 8)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                allowEmpty
+                emptyLabel="— New / external address —"
+              />
+            </div>
             <EmailComposeRich
               key={`compose-${composeMountKey}`}
               primaryTo={composeTo}

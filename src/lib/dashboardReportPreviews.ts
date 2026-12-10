@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { normalizeCommunicationUrgency } from "./customerUrgency"
+import { loadBusinessProjectsFromMetadata } from "./businessProjects"
 
 export type DashboardReportPreviewRow = { label: string; value: string; accent?: string }
 
@@ -107,6 +108,26 @@ async function loadQuotesByStatusPreview(supabase: SupabaseClient, userId: strin
   }
 }
 
+async function loadProjectsPreview(supabase: SupabaseClient, userId: string): Promise<LoaderResult> {
+  const { data, error } = await supabase.from("profiles").select("metadata").eq("id", userId).maybeSingle()
+  if (error) throw error
+  const lib = loadBusinessProjectsFromMetadata(data?.metadata)
+  const tally: Record<string, number> = { active: 0, completed: 0, cancelled: 0 }
+  for (const p of lib.projects) tally[p.status] = (tally[p.status] ?? 0) + 1
+  const total = lib.projects.length
+  return {
+    summary: total ? `${total} project${total === 1 ? "" : "s"}` : "No projects yet",
+    rows: (["active", "completed", "cancelled"] as const)
+      .filter((k) => tally[k] > 0)
+      .map((k) => ({
+        label: k.charAt(0).toUpperCase() + k.slice(1),
+        value: String(tally[k]),
+        accent: k === "active" ? "#d97706" : k === "completed" ? "#059669" : "#64748b",
+      })),
+    empty: "Create a project from a customer file after enabling Project Workflows.",
+  }
+}
+
 async function loadOpenLeadsPreview(supabase: SupabaseClient, userId: string): Promise<LoaderResult> {
   const { data, count, error } = await supabase
     .from("leads")
@@ -136,6 +157,7 @@ export const DASHBOARD_REPORT_PREVIEW_LOADERS: DashboardReportPreviewLoader[] = 
   { id: "customers_by_urgency", title: "Customers by urgency", load: loadUrgencyMixPreview },
   { id: "estimates_by_status", title: "Estimates by status", load: loadQuotesByStatusPreview },
   { id: "open_leads", title: "Open leads", load: loadOpenLeadsPreview },
+  { id: "projects_by_status", title: "Projects", load: loadProjectsPreview },
 ]
 
 export async function loadDashboardReportPreviews(

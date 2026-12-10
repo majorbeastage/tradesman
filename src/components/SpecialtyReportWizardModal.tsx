@@ -4,6 +4,8 @@ import { useSandboxTrainingMode } from "../lib/sandboxTrainingUi"
 import { useAuth } from "../contexts/AuthContext"
 import { useGlobalAssistantOptional } from "../contexts/GlobalAssistantContext"
 import { theme } from "../styles/theme"
+import CustomerSearchPicker from "./CustomerSearchPicker"
+import { loadCustomersForCustomReceipt } from "../lib/customReceipt"
 import { supabase, supabaseAnonKey, supabaseUrl } from "../lib/supabase"
 import {
   buildHomeInspectionReportDocxBlob,
@@ -278,7 +280,7 @@ export default function SpecialtyReportWizardModal({
   const [reportTitle, setReportTitle] = useState("")
   /** Customer this report is filed under (registry + estimate link on save). */
   const [reportCustomerId, setReportCustomerId] = useState("")
-  const [customerOptions, setCustomerOptions] = useState<Array<{ id: string; label: string }>>([])
+  const [customerOptions, setCustomerOptions] = useState<Array<{ id: string; label: string; phone?: string; email?: string; service_address?: string }>>([])
   /** False until loadDraftForType finishes — blocks autosave from wiping metadata before hydration. */
   const [draftHydrated, setDraftHydrated] = useState(false)
   /** Ctrl / voice: expand `<details>` for major findings sections. */
@@ -382,14 +384,21 @@ export default function SpecialtyReportWizardModal({
     }
     let cancelled = false
     void (async () => {
-      const { data, error } = await supabase.from("customers").select("id, display_name").eq("user_id", userId).order("display_name")
-      if (cancelled || error) return
-      setCustomerOptions(
-        (data ?? []).map((c) => ({
-          id: c.id,
-          label: (typeof c.display_name === "string" && c.display_name.trim()) || "Unnamed customer",
-        })),
-      )
+      try {
+        const rows = await loadCustomersForCustomReceipt(supabase, userId)
+        if (cancelled) return
+        setCustomerOptions(
+          rows.map((c) => ({
+            id: c.id,
+            label: c.display_name,
+            phone: c.phone,
+            email: c.email,
+            service_address: c.service_address,
+          })),
+        )
+      } catch {
+        if (!cancelled) setCustomerOptions([])
+      }
     })()
     return () => {
       cancelled = true
@@ -1876,18 +1885,20 @@ export default function SpecialtyReportWizardModal({
             </label>
             <label style={{ ...lbl, fontSize: 12 }}>
               Save to customer
-              <select
+              <CustomerSearchPicker
+                label=""
+                customers={customerSelectOptions.map((c) => ({
+                  id: c.id,
+                  display_name: c.label,
+                  phone: "phone" in c ? (c as { phone?: string }).phone : undefined,
+                  email: "email" in c ? (c as { email?: string }).email : undefined,
+                  service_address: "service_address" in c ? (c as { service_address?: string }).service_address : undefined,
+                }))}
                 value={reportCustomerId}
-                onChange={(e) => setReportCustomerId(e.target.value)}
-                style={theme.formInput}
-              >
-                <option value="">— No customer —</option>
-                {customerSelectOptions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(id) => setReportCustomerId(id)}
+                allowEmpty
+                emptyLabel="— No customer —"
+              />
               {customerLabel && reportCustomerId && customerOptions.find((c) => c.id === reportCustomerId)?.label !== customerLabel ? (
                 <span style={{ fontSize: 11, color: "#64748b", fontWeight: 500 }}>
                   Estimate context showed <strong>{customerLabel}</strong>; this report is filed under the customer you select here.

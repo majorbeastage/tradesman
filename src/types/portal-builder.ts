@@ -409,6 +409,16 @@ export type PortalConfig = {
   enable_parts_inventory_tab?: boolean
   /** Corporate subscription — enables multi-module operations package. */
   corporate_package?: boolean
+  /**
+   * Last package applied from V2 Admin → User Maintenance → Portal builder.
+   * Does not replace Stripe billing. The existing admin portal ignores this field.
+   */
+  v2_subscription?: {
+    templateId: string | null
+    name: string
+    priceLabel: string
+    appliedAt: string
+  }
   /** 24-hour demo / preview account (office manager portal). */
   demo_account?: boolean
   /** Training sandbox — full CRM with simulated comms and live lead injection. */
