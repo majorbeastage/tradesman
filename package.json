@@ -67,6 +67,7 @@
     "@vercel/functions": "^3.4.4",
     "capacitor-native-settings": "^8.1.0",
     "docx": "^9.6.1",
+    "heic-to": "^1.5.2",
     "jsbarcode": "^3.12.3",
     "leaflet": "^1.9.4",
     "pdf-lib": "^1.17.1",
