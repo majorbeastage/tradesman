@@ -15,6 +15,7 @@ import AdminCampaignsSection from "./AdminCampaignsSection"
 import AdminGoogleReserveSection from "./AdminGoogleReserveSection"
 import AdminVoicePromptStudioSection from "./AdminVoicePromptStudioSection"
 import AdminConferenceSection from "./AdminConferenceSection"
+import AdminFollowThruSection from "./AdminFollowThruSection"
 import type { PortalConfig } from "../../types/portal-builder"
 import {
   applyV2TemplateToPortalConfig,
@@ -44,6 +45,7 @@ type ToolId =
   | "subscriptions"
   | "users"
   | "portal_builder"
+  | "followthru"
 
 type V2Profile = {
   id: string
@@ -192,6 +194,7 @@ export default function AdminV2Portal({ onUserPortalConfigUpdated }: Props) {
                 <DashTile label="SOLE Workspace" detail="Ads and Google Reserve" onClick={() => openMenu("sole")} />
                 <DashTile label="Admin Voice and Access" detail="Conference line and routing" onClick={() => openMenu("voice")} />
                 <DashTile label="User Maintenance" detail="Subscriptions, users, portal builder" onClick={() => openMenu("maintenance")} />
+                <DashTile label="FollowThru" detail="Standalone project network" onClick={() => openTool("followthru", "home")} />
               </>
             ) : null}
             {menu === "ops" ? (
@@ -309,6 +312,8 @@ function toolTitle(tool: ToolId): string {
       return "Users & office managers"
     case "portal_builder":
       return "Portal builder"
+    case "followthru":
+      return "FollowThru"
   }
 }
 
@@ -375,6 +380,7 @@ function ToolView({
       </div>
     )
   }
+  if (tool === "followthru") return <AdminFollowThruSection />
   if (tool === "communications") {
     return (
       <RoutingAccess

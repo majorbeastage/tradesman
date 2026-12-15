@@ -41,6 +41,7 @@ import PublicBusinessWebProfilePage from "./modules/public/PublicBusinessWebProf
 import EstimateEsignPage from "./modules/public/EstimateEsignPage"
 import VoicePromptStudioPage from "./modules/public/VoicePromptStudioPage"
 import ConferencePortalPage from "./modules/public/ConferencePortalPage"
+import FollowThruApp from "./modules/followthru/FollowThruApp"
 import { isReservedBusinessWebProfileSlug } from "./lib/businessPublicProfile"
 import { recordMarketingPageView } from "./lib/siteTrafficBeacon"
 import { useAuth, type UserRole } from "./contexts/AuthContext"
@@ -916,6 +917,10 @@ function App() {
   // No auto-redirect when logged in: if the user navigates to home, they stay on home and can choose to open a portal or log in as someone else.
 
   const ctaMatch = /^\/(?:cta|embed\/lead)\/([^/]+)\/?$/i.exec(pathname)
+
+  if (pathname === "/followthru" || pathname === "/followthru/") {
+    return <FollowThruApp />
+  }
 
   // Platform conference portal — must run before custom-domain and /:slug business sites.
   if (pathname === "/conference" || pathname === "/conference/") {

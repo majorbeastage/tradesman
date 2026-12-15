@@ -1443,6 +1443,7 @@ export const RESERVED_BUSINESS_WEB_PROFILE_SLUGS = new Set([
   "e",
   "voice-studio",
   "conference",
+  "followthru",
   "api",
   "assets",
   "index.html",
