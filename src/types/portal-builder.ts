@@ -65,6 +65,7 @@ export const LEGACY_OPERATIONS_TAB_IDS = [
 
 export const GROWTH_TAB_ID = "growth" as const
 export const WEBSITE_TAB_ID = "website" as const
+export const VOICEMAIL_BOX_TAB_ID = "voicemail-box" as const
 
 /** Optional sidebar tabs enabled via portal_config (not in V2 default strip). */
 export const EXTENDED_PORTAL_TAB_IDS = [GROWTH_TAB_ID, WEBSITE_TAB_ID] as const
@@ -158,6 +159,7 @@ export const USER_PORTAL_TAB_IDS = [
   'quotes',
   'calendar',
   'payments',
+  VOICEMAIL_BOX_TAB_ID,
   'account',
   'web-support',
   'tech-support',
@@ -191,6 +193,7 @@ export function isV2DeprecatedPortalTab(tabId: string): boolean {
 /** Whether a tab should appear in the user/OM sidebar under V2 defaults. */
 export function isPortalTabVisibleInV2(tabId: string, portalConfig: PortalConfig | null | undefined): boolean {
   if (tabId === "settings") return false
+  if (tabId === VOICEMAIL_BOX_TAB_ID) return portalConfig?.tabs?.[VOICEMAIL_BOX_TAB_ID] === true
   if (isDashboardOnlyPortalTab(tabId)) {
     return portalConfig?.tabs?.[tabId] === true
   }
@@ -242,6 +245,7 @@ export const OFFICE_PORTAL_TAB_IDS = [
   'quotes',
   'calendar',
   'payments',
+  VOICEMAIL_BOX_TAB_ID,
   'settings',
   'account',
   'web-support',
@@ -260,6 +264,7 @@ export const TAB_ID_LABELS: Record<string, string> = {
   calendar: 'Scheduling',
   customers: 'Customers',
   payments: 'Payments',
+  [VOICEMAIL_BOX_TAB_ID]: 'Voicemail box',
   'insurance-options': "Insurance Options — Coming Soon",
   account: 'Account',
   'web-support': 'Web Support',
@@ -438,6 +443,16 @@ export function getDefaultPortalConfigForNewUser(): PortalConfig {
   for (const id of USER_PORTAL_TAB_IDS) {
     tabs[id] = NEW_USER_VISIBLE_TAB_IDS.includes(id) && !isV2DeprecatedPortalTab(id)
   }
+  return { tabs }
+}
+
+/** Voice hosting with no CRM and no Office Management. Hidden for every other signup until Portal builder turns it on. */
+export function getPortalConfigForVoiceOnlyUser(): PortalConfig {
+  const tabs: Record<string, boolean> = {}
+  for (const id of USER_PORTAL_TAB_IDS) {
+    tabs[id] = (NEW_USER_VISIBLE_TAB_IDS.includes(id) || id === VOICEMAIL_BOX_TAB_ID) && !isV2DeprecatedPortalTab(id)
+  }
+  tabs[VOICEMAIL_BOX_TAB_ID] = true
   return { tabs }
 }
 

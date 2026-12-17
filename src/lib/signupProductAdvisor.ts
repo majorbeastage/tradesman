@@ -76,8 +76,8 @@ export function recommendSignupProducts(answers: SignupAdvisorAnswers): SignupAd
     !answers.hasPartsDepartment &&
     answers.externalPhoneUsers <= 0
   ) {
-    packageId = "estimate_tools_only"
-    bullets.push("Single-user estimate workflow — start with Estimate Tools only.")
+    packageId = "base"
+    bullets.push("Single-user workflow — start with the Base package.")
   } else if (
     answers.employeesUsingTradesman >= 12 ||
     answers.departmentsUsingTradesman >= 4 ||

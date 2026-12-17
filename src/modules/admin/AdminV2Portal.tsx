@@ -17,6 +17,8 @@ import AdminVoicePromptStudioSection from "./AdminVoicePromptStudioSection"
 import AdminConferenceSection from "./AdminConferenceSection"
 import AdminFollowThruSection from "./AdminFollowThruSection"
 import type { PortalConfig } from "../../types/portal-builder"
+import { labelForProductPackageId } from "../../lib/productPackages"
+import { parseSignupOffer, signupOfferLines, signupOfferMonthlyUsd } from "../../lib/signupOfferCatalog"
 import {
   applyV2TemplateToPortalConfig,
   blankV2Template,
@@ -53,6 +55,8 @@ type V2Profile = {
   display_name: string | null
   email: string | null
   portal_config: PortalConfig | null
+  signup_extras: Record<string, unknown> | null
+  metadata: Record<string, unknown> | null
 }
 
 type Props = {
@@ -466,10 +470,35 @@ function PortalBuilder({
   const [applying, setApplying] = useState(false)
   const features = useMemo(() => v2PortalFeatures(), [])
   const selectedUser = profiles.find((profile) => profile.id === selectedUserId) ?? null
+  const signupChoiceLines = signupChoiceForProfile(selectedUser)
 
   useEffect(() => {
     void loadV2Profiles(onProfiles, onProfilesError)
   }, [onProfiles, onProfilesError])
+
+  function viewUser(userId: string | null) {
+    setSelectedUserId(userId)
+    setError("")
+    if (!userId) return
+    const user = profiles.find((profile) => profile.id === userId)
+    if (!user) return
+    const stamp = user.portal_config?.v2_subscription
+    const saved = stamp?.templateId ? templates.find((template) => template.id === stamp.templateId) : undefined
+    if (saved) {
+      setDraft(saved)
+      setMessage(`Showing the saved package “${saved.name}” for ${profileLabel(user)}.`)
+      return
+    }
+    setDraft({
+      id: "",
+      name: stamp?.name?.trim() || `Current access — ${profileLabel(user)}`,
+      priceLabel: stamp?.priceLabel ?? "",
+      notes: "Loaded from this user’s portal. Save the package if you want to reuse these settings.",
+      enabledFeatureIds: featureIdsFromPortalConfig(user.portal_config),
+      updatedAt: "",
+    })
+    setMessage(stamp?.name ? `Showing ${profileLabel(user)}’s package “${stamp.name}”.` : `Showing ${profileLabel(user)}’s current access.`)
+  }
 
   function persist(next: V2SubscriptionTemplate[]) {
     setTemplates(next)
@@ -559,6 +588,22 @@ function PortalBuilder({
       </div>
       {message ? <p style={{ margin: 0, color: "#166534", fontSize: 13 }}>{message}</p> : null}
       {error ? <p style={{ margin: 0, color: "#b91c1c", fontSize: 13 }}>{error}</p> : null}
+      <label style={fieldLabelStyle}>
+        User
+        <select
+          value={selectedUserId ?? ""}
+          onChange={(event) => viewUser(event.target.value || null)}
+          style={theme.formInput}
+        >
+          <option value="">Select a user</option>
+          {profiles.map((profile) => (
+            <option key={profile.id} value={profile.id}>
+              {profileLabel(profile)} ({profile.role})
+            </option>
+          ))}
+        </select>
+        {profilesError ? <span style={{ color: "#b91c1c", fontWeight: 600 }}>{profilesError}</span> : null}
+      </label>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <aside style={{ display: "flex", flexDirection: "column", gap: 8, flex: "1 1 240px", maxWidth: 320 }}>
           <button type="button" onClick={() => { setDraft(blankV2Template()); setMessage(""); setError("") }} style={actionButtonStyle}>
@@ -617,32 +662,54 @@ function PortalBuilder({
               Delete package
             </button>
           </div>
-          {groups.map((group) => (
-            <fieldset key={group} style={{ border: `1px solid ${theme.border}`, borderRadius: 10, padding: 12, margin: 0 }}>
-              <legend style={{ fontWeight: 800, fontSize: 13, padding: "0 6px" }}>{group}</legend>
-              <div style={{ display: "grid", gap: 8 }}>
-                {features
-                  .filter((feature) => feature.group === group)
-                  .map((feature) => (
-                    <label key={feature.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, lineHeight: 1.35 }}>
-                      <input
-                        type="checkbox"
-                        checked={draft.enabledFeatureIds.includes(feature.id)}
-                        onChange={() => setDraft({ ...draft, enabledFeatureIds: toggleV2Feature(draft.enabledFeatureIds, feature.id) })}
-                      />
-                      <span>{feature.label}</span>
-                    </label>
-                  ))}
-              </div>
-            </fieldset>
-          ))}
+          <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <div style={{ flex: "1 1 320px", display: "grid", gap: 14 }}>
+              {groups.map((group) => (
+                <fieldset key={group} style={{ border: `1px solid ${theme.border}`, borderRadius: 10, padding: 12, margin: 0 }}>
+                  <legend style={{ fontWeight: 800, fontSize: 13, padding: "0 6px" }}>{group}</legend>
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {features
+                      .filter((feature) => feature.group === group)
+                      .map((feature) => (
+                        <label key={feature.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, lineHeight: 1.35 }}>
+                          <input
+                            type="checkbox"
+                            checked={draft.enabledFeatureIds.includes(feature.id)}
+                            onChange={() => setDraft({ ...draft, enabledFeatureIds: toggleV2Feature(draft.enabledFeatureIds, feature.id) })}
+                          />
+                          <span>{feature.label}</span>
+                        </label>
+                      ))}
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+            <aside style={{ flex: "0 1 300px", border: `1px solid ${theme.border}`, borderRadius: 10, padding: 12, background: "#fff" }}>
+              <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>Chosen at signup</h3>
+              {selectedUser ? (
+                signupChoiceLines.length ? (
+                  <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 8, fontSize: 13, lineHeight: 1.4 }}>
+                    {signupChoiceLines.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>
+                    No signup menu selection is stored for this user. The checkboxes are the access currently on the account.
+                  </p>
+                )
+              ) : (
+                <p style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>Select a user to see the options they chose on the signup menu.</p>
+              )}
+            </aside>
+          </div>
           <div style={{ border: `1px solid ${theme.border}`, borderRadius: 10, padding: 12, background: "#fff" }}>
             <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>Apply to a user</h3>
             <UserPicker
               profiles={profiles}
               profilesError={profilesError}
               selectedId={selectedUserId}
-              onSelect={setSelectedUserId}
+              onSelect={viewUser}
               hint="Applying replaces this user’s tab and My T access with the checkboxes above. Other portal settings, such as custom labels, stay."
             />
             {selectedUser?.portal_config?.v2_subscription ? (
@@ -715,12 +782,29 @@ function UserPicker({
   )
 }
 
+function signupChoiceForProfile(profile: V2Profile | null): string[] {
+  if (!profile) return []
+  const extras = profile.signup_extras
+  const offer = parseSignupOffer(extras?.signup_offer_json)
+  const lines = offer ? signupOfferLines(offer) : []
+  if (offer) lines.push(`Monthly total on the signup menu: $${signupOfferMonthlyUsd(offer).toFixed(2)}`)
+  const legacyRaw =
+    (typeof extras?.product_package === "string" ? extras.product_package : "") ||
+    (typeof profile.metadata?.product_package === "string" ? profile.metadata.product_package : "")
+  const legacy = labelForProductPackageId(legacyRaw)
+  if (legacy) lines.push(`Existing full package on the account: ${legacy}`)
+  return lines
+}
+
 async function loadV2Profiles(onProfiles: (rows: V2Profile[]) => void, onError: (message: string) => void) {
   if (!supabase) {
     onError("Supabase is not configured in this build.")
     return
   }
-  const { data, error } = await supabase.from("profiles").select("id, role, display_name, portal_config").order("display_name", { ascending: true })
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, role, display_name, portal_config, signup_extras, metadata")
+    .order("display_name", { ascending: true })
   if (error) {
     onError(error.message)
     return
@@ -728,13 +812,22 @@ async function loadV2Profiles(onProfiles: (rows: V2Profile[]) => void, onError: 
   const { data: listData } = await supabase.from("admin_users_list").select("id, email")
   const emailById = new Map((listData ?? []).map((row: { id: string; email?: string | null }) => [row.id, row.email ?? null]))
   const rows = (data ?? []).map((row) => {
-    const profile = row as { id: string; role: string; display_name: string | null; portal_config: PortalConfig | null }
+    const profile = row as {
+      id: string
+      role: string
+      display_name: string | null
+      portal_config: PortalConfig | null
+      signup_extras: Record<string, unknown> | null
+      metadata: Record<string, unknown> | null
+    }
     return {
       id: profile.id,
       role: profile.role,
       display_name: profile.display_name,
       email: emailById.get(profile.id) ?? null,
       portal_config: profile.portal_config,
+      signup_extras: profile.signup_extras && typeof profile.signup_extras === "object" ? profile.signup_extras : null,
+      metadata: profile.metadata && typeof profile.metadata === "object" ? profile.metadata : null,
     }
   })
   onError("")

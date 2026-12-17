@@ -38,6 +38,7 @@ const EXCLUDED_TAB_IDS = new Set<string>([...V2_DEPRECATED_PORTAL_TAB_IDS, ...LE
 
 const TAB_ORDER = [
   "dashboard",
+  "voicemail-box",
   "customers",
   "quotes",
   "operations",
@@ -115,7 +116,7 @@ function fullFeatureIds(): string[] {
 }
 
 function voiceFeatureIds(): string[] {
-  return ["tab:dashboard", "tab:account", "myt:voicemail", "myt:call_forwarding"]
+  return ["tab:dashboard", "tab:account", "tab:voicemail-box", "myt:voicemail", "myt:call_forwarding"]
 }
 
 function seedTemplates(): V2SubscriptionTemplate[] {

@@ -30,39 +30,16 @@ export const PRICING_USAGE_ALLOCATIONS = {
 } as const
 
 export const PRICING_ADD_ONS = [
-  { label: "1 Additional Office Manager login", price: 59.99 },
-  { label: "1 Additional User login", price: 49.99 },
-  { label: "1 Additional Internal User (no external phone traffic)", price: 29.99 },
-  { label: "Upgrade Internal User to External User (per user)", price: 19.99 },
+  { label: "1 Additional Office Manager login", price: 49.99 },
+  { label: "1 Additional User login", price: 39.99 },
+  { label: "1 Additional Internal User (no external phone traffic)", price: 12.99 },
 ] as const
 
 export const PRICING_TIERS: PricingTierContent[] = [
   {
-    id: "estimate_tools_only",
-    title: "1 Tool · 1 User",
-    priceMonthly: 49.99,
-    seats: "1 user sign-in",
-    tagline: "Start with one focused module — integrate slowly or run a single workflow without the full platform.",
-    usageDisclaimer:
-      "Usage limits follow the tool you select. Customer Communications on this tier follows External User limits (600 voice minutes and 300 SMS per month) unless you upgrade to Base or Office Manager plans.",
-    chooseOneTools: [
-      "Estimates",
-      "Scheduling and Receipts",
-      "Team Management",
-      "Customer Communications",
-      "Future Internal Instant Messaging and internal soft phone (requires Office Manager Entry Level or above)",
-    ],
-    featureGroups: [
-      {
-        title: "Included with every 1 Tool plan",
-        items: ["Payments tab", "Account (My T)"],
-      },
-    ],
-  },
-  {
     id: "base",
     title: "Base Package · 1 User",
-    priceMonthly: 89.99,
+    priceMonthly: 79.99,
     seats: "1 user sign-in",
     tagline: "Full customer communications, estimates, scheduling, and payments for a solo operator or owner-operator.",
     usageDisclaimer:
@@ -107,7 +84,7 @@ export const PRICING_TIERS: PricingTierContent[] = [
   {
     id: "office_manager_entry",
     title: "Office Manager Entry Level",
-    priceMonthly: 149.99,
+    priceMonthly: 119.99,
     seats: "1 Office Manager + 1 User",
     tagline: "Add team visibility, permissions, and schedule control on top of the Base Package.",
     buildsOnLowerTiers: true,
@@ -129,7 +106,7 @@ export const PRICING_TIERS: PricingTierContent[] = [
   {
     id: "office_manager_pro",
     title: "Office Manager Pro",
-    priceMonthly: 199.99,
+    priceMonthly: 174.99,
     seats: "1 Office Manager + 4 Users",
     tagline: "Most growing crews land here — full modules, customer database, and map-based job tracking.",
     featured: true,
@@ -147,7 +124,7 @@ export const PRICING_TIERS: PricingTierContent[] = [
   {
     id: "office_manager_elite",
     title: "Office Manager Elite",
-    priceMonthly: 369.99,
+    priceMonthly: 324.99,
     seats: "2 Office Managers + 8 Users",
     tagline: "Custom workflows, org charts, and operations tooling for larger field organizations.",
     buildsOnLowerTiers: true,
@@ -174,7 +151,7 @@ export const PRICING_TIERS: PricingTierContent[] = [
     tagline: "Multi-department operations with internal-only users and first access to upcoming platform tools.",
     buildsOnLowerTiers: true,
     usageDisclaimer:
-      "Office Manager logins: 1,000 voice minutes and 500 SMS each per month. External User logins: 600 voice minutes and 300 SMS each. Internal users have no external calling — internal conversation and forwards only; upgrade any internal user to external for $19.99/month each.",
+      "Office Manager logins: 1,000 voice minutes and 500 SMS each per month. External User logins: 600 voice minutes and 300 SMS each. Internal users have no external calling. Voice minutes and SMS limits apply.",
     tierAdds: [
       {
         title: "Corporate additions",

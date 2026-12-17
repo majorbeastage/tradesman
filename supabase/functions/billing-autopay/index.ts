@@ -12,16 +12,16 @@ const corsHeaders = {
 }
 
 const MONTHLY_USD: Record<string, number> = {
-  office_manager: 149.99,
+  office_manager: 119.99,
   estimate_tools_only: 49.99,
-  basic_package: 89.99,
-  om_entry: 149.99,
-  om_pro: 199.99,
-  om_elite: 369.99,
+  basic_package: 79.99,
+  om_entry: 119.99,
+  om_pro: 174.99,
+  om_elite: 324.99,
   corporate: 599.99,
-  additional_external_user: 49.99,
-  additional_office_manager: 59.99,
-  additional_internal_user: 29.99,
+  additional_external_user: 39.99,
+  additional_office_manager: 49.99,
+  additional_internal_user: 12.99,
   managed_ads: 99,
 }
 

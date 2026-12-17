@@ -11,6 +11,7 @@ import WebSupportPage from "./modules/web-support/WebSupportPage"
 import TechSupportPage from "./modules/tech-support/TechSupportPage"
 import AccountPage from "./modules/account/AccountPage"
 import PaymentsPage from "./modules/payments/PaymentsPage"
+import VoicemailBoxPage from "./modules/account/VoicemailBoxPage"
 import InsuranceOptionsPage from "./modules/insurance/InsuranceOptionsPage"
 import ReportingPage from "./modules/reporting/ReportingPage"
 import BusinessWorkflowPage from "./modules/workflow/BusinessWorkflowPage"
@@ -123,6 +124,7 @@ function isBuiltinAppPage(page: string): boolean {
     "customers-projects",
     "customer-profile",
     "payments",
+    "voicemail-box",
     "account",
     "web-support",
     "tech-support",
@@ -755,6 +757,7 @@ function MainAppInner() {
       {page === "web-support" && <WebSupportPage />}
       {page === "tech-support" && <TechSupportPage />}
       {page === "payments" && <PaymentsPage />}
+      {page === "voicemail-box" && <VoicemailBoxPage />}
       {page === "insurance-options" && <InsuranceOptionsPage />}
       {page === "reporting" && <ReportingPage />}
       {page === "growth" && <GrowthPage setPage={setPage} />}

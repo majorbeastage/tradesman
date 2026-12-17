@@ -34,7 +34,7 @@ export const PACKAGE_ENTITLEMENTS: Record<ProductPackageId, PackageEntitlements>
     smsMessagesPerUser: 0,
   },
   base: {
-    monthlyUsd: 89.99,
+    monthlyUsd: 79.99,
     maxUsers: 1,
     maxOfficeManagers: 0,
     maxLeadsPerMonth: 5,
@@ -42,7 +42,7 @@ export const PACKAGE_ENTITLEMENTS: Record<ProductPackageId, PackageEntitlements>
     smsMessagesPerUser: 200,
   },
   office_manager_entry: {
-    monthlyUsd: 149.99,
+    monthlyUsd: 119.99,
     maxUsers: 2,
     maxOfficeManagers: 1,
     maxLeadsPerMonth: 10,
@@ -50,7 +50,7 @@ export const PACKAGE_ENTITLEMENTS: Record<ProductPackageId, PackageEntitlements>
     smsMessagesPerUser: 200,
   },
   office_manager_pro: {
-    monthlyUsd: 199.99,
+    monthlyUsd: 174.99,
     maxUsers: 5,
     maxOfficeManagers: 1,
     maxLeadsPerMonth: 10,
@@ -58,7 +58,7 @@ export const PACKAGE_ENTITLEMENTS: Record<ProductPackageId, PackageEntitlements>
     smsMessagesPerUser: 200,
   },
   office_manager_elite: {
-    monthlyUsd: 369.99,
+    monthlyUsd: 324.99,
     maxUsers: 10,
     maxOfficeManagers: 2,
     maxLeadsPerMonth: 25,

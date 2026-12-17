@@ -33,6 +33,18 @@ const corsHeaders = {
 
 const SIGNUP_REQ_KEY = "tradesman_signup_requirements"
 
+function isVoiceOnlySignupOffer(extras: unknown): boolean {
+  if (!extras || typeof extras !== "object" || Array.isArray(extras)) return false
+  const raw = (extras as Record<string, unknown>).signup_offer_json
+  if (typeof raw !== "string" || !raw.trim()) return false
+  try {
+    const offer = JSON.parse(raw) as { crm?: string; company?: boolean; voice?: boolean }
+    return offer.voice === true && offer.crm !== "lite" && offer.crm !== "pro" && offer.company !== true
+  } catch {
+    return false
+  }
+}
+
 type Body = {
   /** From client after auth.signUp — required (camelCase alias: userId) */
   user_id?: string
@@ -373,11 +385,20 @@ Deno.serve(async (req) => {
 
   const paidPackage = productPackage && isProductPackageId(productPackage) ? (productPackage as ProductPackageId) : null
   const signupRole = paidPackage ? PACKAGE_TO_ROLE[paidPackage] : "new_user"
+  const voiceOnlySignup = isVoiceOnlySignupOffer(extras)
+  const portal_config_voice_only = {
+    tabs: {
+      ...portal_config_default.tabs,
+      "voicemail-box": true,
+    },
+  }
   const portal_config = paidPackage
     ? portalConfigForPackage(paidPackage)
     : productPackage === "estimate_tools_only"
       ? portal_config_estimate_tools_only
-      : portal_config_default
+      : voiceOnlySignup
+        ? portal_config_voice_only
+        : portal_config_default
 
   const useAi = body.use_ai_automation !== false
   const uiLang = body.ui_language === "es" ? "es" : "en"

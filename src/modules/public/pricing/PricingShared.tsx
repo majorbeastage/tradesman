@@ -143,6 +143,9 @@ export function PricingAddonsSection() {
             </li>
           ))}
         </ul>
+        <p style={{ margin: "12px 0 0", fontSize: 13, lineHeight: 1.45 }}>
+          Voice minutes and SMS limits apply to additional users and office managers.
+        </p>
       </div>
     </section>
   )

@@ -6,7 +6,7 @@ import { theme } from "../../styles/theme"
 import { supabase } from "../../lib/supabase"
 import { registerAppSession } from "../../lib/appSessions"
 import { TIMEZONE_OPTIONS } from "../../constants/timezones"
-import { getDefaultPortalConfigForNewUser, getPortalConfigForProductPackage, signupRoleForProductPackage } from "../../types/portal-builder"
+import { getDefaultPortalConfigForNewUser, getPortalConfigForProductPackage, getPortalConfigForVoiceOnlyUser, signupRoleForProductPackage } from "../../types/portal-builder"
 import {
   DEFAULT_SIGNUP_REQUIREMENTS,
   SIGNUP_REQUIREMENTS_KEY,
@@ -14,6 +14,15 @@ import {
   type SignupRequirementsValue,
 } from "../../types/signup-requirements"
 import { PRODUCT_PACKAGES, PRODUCT_PACKAGE_IDS, SIGNUP_OPEN_PRODUCT_ADVISOR_KEY, type ProductPackageId } from "../../lib/productPackages"
+import {
+  EMPTY_SIGNUP_OFFER,
+  readStoredSignupOffer,
+  signupOfferHasSelection,
+  signupOfferIsVoiceOnly,
+  signupOfferMonthlyUsd,
+  type SignupOfferSelection,
+} from "../../lib/signupOfferCatalog"
+import SignupOfferMenu from "../public/pricing/SignupOfferMenu"
 import { computeSignupProrationUsd } from "../../lib/subscriptionEntitlements"
 import {
   applyPromoToSignupProration,
@@ -161,6 +170,7 @@ export default function SignupPage({ onBack, initialProductPackage }: Props) {
   const [aiAutomationChoice, setAiAutomationChoice] = useState<"allow" | "deny" | null>(null)
   const [uiLanguage, setUiLanguage] = useState<"en" | "es">("en")
   const [productPackageChoice, setProductPackageChoice] = useState<ProductPackageId | "">("")
+  const [signupOffer, setSignupOffer] = useState<SignupOfferSelection>(() => readStoredSignupOffer() ?? EMPTY_SIGNUP_OFFER)
   const [productAdvisorJson, setProductAdvisorJson] = useState<string | null>(null)
   const [advisorOpen, setAdvisorOpen] = useState(false)
   const [billDayOfMonth, setBillDayOfMonth] = useState(1)
@@ -434,6 +444,10 @@ export default function SignupPage({ onBack, initialProductPackage }: Props) {
     if (productPackageChoice) {
       signup_extras.product_package = productPackageChoice
     }
+    if (signupOfferHasSelection(signupOffer)) {
+      signup_extras.signup_offer_json = JSON.stringify(signupOffer)
+      signup_extras.signup_offer_monthly_usd = signupOfferMonthlyUsd(signupOffer).toFixed(2)
+    }
     if (productAdvisorJson) {
       signup_extras.product_advisor_json = productAdvisorJson
     }
@@ -492,7 +506,9 @@ export default function SignupPage({ onBack, initialProductPackage }: Props) {
 
       const portalCfg = productPackageChoice
         ? getPortalConfigForProductPackage(productPackageChoice)
-        : getDefaultPortalConfigForNewUser()
+        : signupOfferIsVoiceOnly(signupOffer)
+          ? getPortalConfigForVoiceOnlyUser()
+          : getDefaultPortalConfigForNewUser()
       const signupRole = productPackageChoice ? signupRoleForProductPackage(productPackageChoice) : ("new_user" as const)
       const metaPayload: Record<string, unknown> = { ui_language: uiLanguage }
       if (productPackageChoice) metaPayload.product_package = productPackageChoice
@@ -926,8 +942,15 @@ export default function SignupPage({ onBack, initialProductPackage }: Props) {
               ))}
             </select>
           </label>
+          <div style={{ display: "grid", gap: 8 }}>
+            <span style={{ fontWeight: 800, fontSize: 15 }}>What do you want to start with?</span>
+            <span style={{ fontSize: 13, lineHeight: 1.45, color: "#4b5563" }}>
+              This selection is saved with the account so it can be applied from Portal builder. It does not charge a card on this form, and it does not change a package someone already has. An existing full package below is still billed the current way.
+            </span>
+            <SignupOfferMenu value={signupOffer} onChange={setSignupOffer} />
+          </div>
           <label style={labelStyle}>
-            Product package {requiresPaidSignup ? <span style={{ color: "#b91c1c" }}>*</span> : <span style={{ fontWeight: 400, opacity: 0.75 }}>(optional)</span>}
+            Existing full package {requiresPaidSignup ? <span style={{ color: "#b91c1c" }}>*</span> : <span style={{ fontWeight: 400, opacity: 0.75 }}>(optional)</span>}
             <button
               type="button"
               onClick={() => setAdvisorOpen(true)}

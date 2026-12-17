@@ -117,10 +117,10 @@ export function validatePromoForSignup(
 
 const PACKAGE_MONTHLY_USD: Record<string, number> = {
   estimate_tools_only: 49.99,
-  base: 89.99,
-  office_manager_entry: 149.99,
-  office_manager_pro: 199.99,
-  office_manager_elite: 369.99,
+  base: 79.99,
+  office_manager_entry: 119.99,
+  office_manager_pro: 174.99,
+  office_manager_elite: 324.99,
   corporate: 599.99,
 }
 
